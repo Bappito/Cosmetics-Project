@@ -9,18 +9,17 @@
   <p class="muted">{{ plan_note }}</p>
 </div>
 
-<section class="metrics">
-  {% for m in metrics %}
-  <div class="metric">
-    <div class="metric-label">{{ m.label }}</div>
-    <div class="metric-value">{{ m.value }}</div>
-  </div>
+<nav class="dash-tabs" aria-label="{{ tabs_label }}">
+  {% for t in tabs %}
+  <a class="dash-tab tone-{{ t.tone }}{% if t.active %} active{% endif %}" href="?show={{ t.key }}"{% if t.active %} aria-current="true"{% endif %}>
+    <span class="dash-tab-label">{{ t.label }}</span>
+    <span class="dash-tab-value">{{ t.value }}</span>
+  </a>
   {% endfor %}
-</section>
+</nav>
 
-<div class="dash-grid">
 {% for block in blocks %}
-<section class="block">
+<section class="block dash-panel">
   <h2>{{ block.title }}</h2>
 
   {% if block.warning %}
@@ -39,7 +38,7 @@
       </thead>
       <tbody>
         {% for row in block.table.rows %}
-        <tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+        <tr{% if block.row_class %} class="{{ block.row_class }}"{% endif %}>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
         {% endfor %}
       </tbody>
     </table>
@@ -51,5 +50,4 @@
   {% endif %}
 </section>
 {% endfor %}
-</div>
 {% endblock %}

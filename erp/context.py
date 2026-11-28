@@ -1,4 +1,8 @@
+from django.conf import settings
+
 from .strings import UI
+
+LOOKS = ("rose", "teal")
 
 
 def language(request):
@@ -12,3 +16,8 @@ def language(request):
         "ui": UI[lang],
         "other_lang": "en" if lang == "he" else "he",
     }
+
+def look(request):
+    """The look from ``settings.ERP_LOOK``; empty for the earlier style."""
+    chosen = getattr(settings, "ERP_LOOK", "")
+    return {"look": chosen if chosen in LOOKS else ""}

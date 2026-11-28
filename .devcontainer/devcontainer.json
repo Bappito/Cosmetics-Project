@@ -24,7 +24,8 @@
   "portsAttributes": {
     "8000": {
       "label": "Application",
-      "onAutoForward": "openPreview"
+      // A real browser tab: the app refuses to load inside the editor's preview frame.
+      "onAutoForward": "openBrowser"
     }
   },
   "forwardPorts": [

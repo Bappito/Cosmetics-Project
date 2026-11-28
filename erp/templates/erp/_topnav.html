@@ -1,0 +1,25 @@
+{% load erp_icons %}
+<header class="topnav">
+  <div class="topnav-bar">
+    <div class="topnav-brand">
+      <span class="brand-mark">{{ "box"|icon }}</span>
+      <strong>{% if lang == 'he' %}מערכת ניהול ייצור{% else %}Production ERP{% endif %}</strong>
+    </div>
+    <nav class="topnav-groups" aria-label="{% if lang == 'he' %}אזורים{% else %}Areas{% endif %}">
+      {% for g in nav_groups %}
+      <a href="{{ g.items.0.url }}" class="topnav-group{% if g.open %} active{% endif %}"{% if g.open %} aria-current="true"{% endif %}>{% if g.label %}{{ g.label }}{% elif lang == 'he' %}בית{% else %}Home{% endif %}</a>
+      {% endfor %}
+    </nav>
+    <div class="topnav-tools">{% include "erp/_nav_foot.html" %}</div>
+  </div>
+  <nav class="nav topnav-screens" aria-label="{% if lang == 'he' %}מסכים באזור{% else %}Screens in this area{% endif %}">
+    {% for g in nav_groups %}{% if g.open %}
+      {% for item in g.items %}
+      <a href="{{ item.url }}" class="nav-item{% if item.active %} active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>
+        <span class="nav-icon">{{ item.icon|icon }}</span>
+        <span class="nav-label">{{ item.label }}</span>
+      </a>
+      {% endfor %}
+    {% endif %}{% endfor %}
+  </nav>
+</header>

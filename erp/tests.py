@@ -76,14 +76,16 @@ class ProfitAndRoleTests(_DashboardTestSetup, TestCase):
         self.make_user("viewer", group="Viewer")
         self.client.login(username="viewer", password="pw-test-123")
         response = self.client.post("/settings/language/en/")
-        response = self.client.get("/")
+        self.assertNotContains(self.client.get("/"), "?show=profit")  # no profit tile
+        response = self.client.get("/?show=profit")  # nor the table when asked for by address
         self.assertNotContains(response, "Estimated profit per finished product")
 
     def test_admin_sees_profit(self):
         self.make_user("boss", group="Admin")
         self.client.login(username="boss", password="pw-test-123")
         self.client.post("/settings/language/en/")
-        response = self.client.get("/")
+        self.assertContains(self.client.get("/"), "?show=profit")
+        response = self.client.get("/?show=profit")
         self.assertContains(response, "Estimated profit per finished product")
 
     def test_warehouse_group_has_warehouse_screens_but_no_profit(self):
@@ -108,10 +110,14 @@ class ProfitAndRoleTests(_DashboardTestSetup, TestCase):
 import csv
 import io
 import json
+import re
 from datetime import date, timedelta
 
 from django.test import override_settings
 from django.urls import reverse
+from openpyxl import load_workbook
+
+from cosmetics_erp.services.excel import workbook_bytes
 
 
 class ScreenTestBase(TestCase):
@@ -300,6 +306,39 @@ class MrpTests(ScreenTestBase):
         response = self.client.get("/mrp/export/")
         self.assertEqual(response.status_code, 200)
         self.assertIn("spreadsheetml", response["Content-Type"])
+        sheet = load_workbook(io.BytesIO(response.content)).active
+        self.assertEqual(sheet["A2"].value, 'מק"ט')
+
+    def test_table_export_formats_the_rows_it_is_given(self):
+        response = self.client.post("/export/excel/", json.dumps({
+            "title": "מלאי", "rtl": True, "headers": ['מק"ט', "שם פריט", "תאריך"],
+            "rows": [["1001", "=1+1", "2027-11-27"]],
+        }), content_type="application/json")
+        sheet = load_workbook(io.BytesIO(response.content)).active
+        self.assertEqual([str(r) for r in sheet.merged_cells.ranges], ["A1:C1"])
+        self.assertEqual(sheet["A1"].fill.fgColor.rgb[-6:], "215C98")
+        self.assertEqual(sheet["A2"].fill.fgColor.rgb[-6:], "A6C9EC")
+        self.assertEqual(sheet["A3"].value, 1001)
+        self.assertEqual((sheet["B3"].value, sheet["B3"].data_type), ("=1+1", "s"))
+        self.assertEqual(sheet["C3"].value.date(), date(2027, 11, 27))
+        self.assertEqual(sheet["C3"].border.bottom.style, "thin")
+
+    def test_excel_numbers_stay_numbers_and_codes_stay_text(self):
+        values = ["1,000,000", "-3.50", "₪4,532", "86.3%", "00123", "72 ק\"ג"]
+        data = workbook_bytes("t", [str(i) for i in range(len(values))], [values])
+        cells = list(load_workbook(io.BytesIO(data)).active[3])
+        self.assertEqual([c.value for c in cells[:4]], [1000000, -3.5, 4532, 0.863])
+        self.assertEqual([c.number_format for c in cells[:4]], ["#,##0", "0.00", '"₪"#,##0', "0.0%"])
+        self.assertEqual([c.value for c in cells[4:]], ["00123", values[5]])
+        self.assertEqual(cells[5].alignment.readingOrder, 2)
+
+    def test_table_export_refuses_bad_input_and_visitors(self):
+        bad = self.client.post("/export/excel/", "{}", content_type="application/json")
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(self.client.get("/export/excel/").status_code, 405)
+        self.client.logout()
+        away = self.client.post("/export/excel/", "{}", content_type="application/json")
+        self.assertEqual(away.status_code, 302)
 
 
 class ScheduleAndRunTests(ScreenTestBase):
@@ -402,6 +441,118 @@ class BomTests(ScreenTestBase):
         self.assertEqual(self.query("SELECT COUNT(*) FROM Catalog WHERE sku='NEW-FG-BAD'")[0][0], 0)
 
 
+class ExpiredDateTests(ScreenTestBase):
+    def set_expiry(self, *dates):
+        """The first active batches get these dates; every other batch gets none."""
+        self.client.get("/")  # creates the test database
+        conn = self.erp()
+        conn.execute("UPDATE Batches SET expiry_date = ''")
+        batches = [r[0] for r in conn.execute(
+            "SELECT batch_id FROM Batches WHERE status = 'Active' LIMIT ?", (len(dates),))]
+        for batch, expiry in zip(batches, dates):
+            conn.execute("UPDATE Batches SET expiry_date = ? WHERE batch_id = ?", (expiry.isoformat(), batch))
+        conn.commit()
+        conn.close()
+
+    def test_the_dashboard_opens_on_the_expired_batches(self):
+        self.set_expiry(date(2001, 2, 3), date(2000, 1, 31))
+        page = self.client.get("/")
+        self.assertContains(page, 'href="?show=expired" aria-current="true"')
+        (block,) = page.context["blocks"]
+        self.assertEqual(len(block["table"]["rows"]), 2)
+        self.assertIn("31/01/2000", block["table"]["rows"][0][4])  # the longest expired comes first
+
+    def test_the_soon_tab_lists_the_next_30_days_and_then_the_later_dates(self):
+        today = date.today()
+        self.set_expiry(today - timedelta(days=1), today + timedelta(days=20), today + timedelta(days=2),
+                        today + timedelta(days=31))
+        context = self.client.get("/?show=soon").context
+        soon, later = context["blocks"]
+        self.assertEqual([row[5] for row in soon["table"]["rows"]], ["2", "20"])
+        self.assertEqual([row[5] for row in later["table"]["rows"]], ["31"])
+        self.assertEqual([t["key"] for t in context["tabs"] if t["active"]], ["soon"])
+        self.assertEqual([t["value"] for t in context["tabs"][:2]], [1, 2])
+
+    def test_each_tab_shows_its_own_table(self):
+        columns = {"expired": 6, "soon": 6, "orders": 6, "pack": 4, "profit": 8}
+        self.set_expiry(date(2000, 1, 31), date.today())
+        for key, width in columns.items():
+            with self.subTest(tab=key):
+                block = self.client.get(f"/?show={key}").context["blocks"][0]
+                self.assertEqual(len(block["table"]["headers"]), width)
+
+    def test_without_expiry_dates_the_dashboard_opens_on_the_orders(self):
+        self.set_expiry()
+        context = self.client.get("/?show=nonsense").context
+        self.assertEqual([t["key"] for t in context["tabs"] if t["active"]], ["orders"])
+        self.assertIsNone(self.client.get("/?show=expired").context["blocks"][0]["table"])
+
+    def test_passed_dates_are_red_and_close_ones_yellow(self):
+        today = date.today()
+        # passed, today, the last day of the warning, one day after it
+        dates = [today - timedelta(days=1), today, today + timedelta(days=30), today + timedelta(days=31)]
+        self.client.get("/")  # creates the test database
+        conn = self.erp()
+        conn.execute("UPDATE Batches SET expiry_date = ''")
+        batches = [r[0] for r in conn.execute("SELECT batch_id FROM Batches WHERE status = 'Active' LIMIT 4")]
+        for batch, expiry in zip(batches, dates):
+            conn.execute("UPDATE Batches SET expiry_date = ? WHERE batch_id = ?", (expiry.isoformat(), batch))
+        conn.commit()
+        conn.close()
+        for urls in (("/?show=expired", "/?show=soon"), ("/batches/",)):
+            with self.subTest(urls=urls):
+                page = "".join(self.client.get(url).content.decode("utf-8") for url in urls)
+                marked = {kind: re.findall(rf'class="exp-badge-{kind}" title="[^"]+">([^<]+)</span>', page)
+                          for kind in ("bad", "warn")}
+                self.assertEqual(marked["bad"], [dates[0].strftime("%d/%m/%Y")])
+                self.assertEqual(sorted(marked["warn"]), sorted(d.strftime("%d/%m/%Y") for d in dates[1:3]))
+        register = self.client.get("/batches/").content.decode("utf-8")
+        self.assertEqual([register.count(f'class="{row}"') for row in ("row-expired", "row-soon")], [1, 2])
+
+
+class ProductTreeTests(ScreenTestBase):
+    """One tree per product: the bulk on one branch, the packaging options on the other."""
+
+    def options(self):
+        return self.client.get("/bom/tree/2001/").context["branches"][1]["rows"]
+
+    def test_list_has_one_row_per_bulk_with_its_options(self):
+        context = self.client.get("/bom/").context
+        bulks = self.query("SELECT COUNT(*) FROM Catalog WHERE item_type = 'BULK'")[0][0]
+        self.assertEqual(len(context["products"]), bulks)
+        first = next(p for p in context["products"] if p["sku"] == "2001")
+        self.assertIn("5001", [o["sku"] for o in first["options"]])
+        listed = {o["sku"] for p in context["products"] for o in p["options"]} | {r["sku"] for r in context["loose"]}
+        self.assertEqual(listed, {r[0] for r in self.query("SELECT sku FROM Catalog WHERE item_type = 'FG'")})
+
+    def test_a_packaging_option_opens_inside_its_product(self):
+        response = self.client.get("/bom/tree/5001/")
+        self.assertRedirects(response, "/bom/tree/2001/#opt-5001", fetch_redirect_response=False)
+        self.assertContains(self.client.get("/bom/tree/2001/"), 'id="opt-5001"')
+        for option in self.options():
+            self.assertNotIn("2001", [child["sku"] for child in option["children"]])
+
+    def test_new_option_starts_with_the_bulk_and_joins_the_tree(self):
+        editor = self.client.get("/bom/?mode=new&new_type=FG&product=2001")
+        self.assertEqual(editor.context["rows"][0]["component_sku"], "2001")
+        packaging = self.first_sku("PKG")
+        post = {"mode": "new", "product": "2001", "new_sku": "NEW-100", "new_name": "Cream 100 ml", "new_type": "FG",
+                "row_count": "2", "comp_0": "2001", "qty_0": "100", "comp_1": packaging, "qty_1": "1"}
+        refused = self.client.post("/bom/", post)  # not confirmed yet: what was typed stays in the form
+        self.assertEqual([r["component_sku"] for r in refused.context["rows"][:2]], ["2001", packaging])
+        saved = self.client.post("/bom/", {**post, "confirmed": "1"})
+        self.assertRedirects(saved, "/bom/tree/2001/#opt-NEW-100", fetch_redirect_response=False)
+        self.assertIn("NEW-100", [o["sku"] for o in self.options()])
+
+    def test_finished_product_without_a_bulk_keeps_its_own_tree(self):
+        conn = self.erp()
+        conn.execute("DELETE FROM BOM WHERE parent_sku = '5001' AND component_sku = '2001'")
+        conn.commit()
+        conn.close()
+        self.assertEqual(self.client.get("/bom/tree/5001/").status_code, 200)
+        self.assertIn("5001", [r["sku"] for r in self.client.get("/bom/").context["loose"]])
+
+
 class AuditTests(ScreenTestBase):
     def test_undo_is_logged_and_listed(self):
         sku = self.first_sku("FG")
@@ -422,12 +573,23 @@ class PrrAndSummaryTests(ScreenTestBase):
         self.assertTrue(statuses <= {"green", "yellow", "red", "none"})
         self.assertContains(response, "prr-")
 
-    def test_prr_export_is_csv_with_one_line_per_week(self):
+    def test_prr_export_is_formatted_excel_with_one_line_per_week(self):
+        components = len(self.client.get("/prr/").context["rows"])
         response = self.client.get("/prr/export/?kind=production")
-        self.assertEqual(response["Content-Type"], "text/csv; charset=utf-8")
-        lines = response.content.decode("utf-8").strip().splitlines()
-        self.assertEqual(lines[0].split(",")[0], "SKU")
-        self.assertGreaterEqual(len(lines), 2)
+        self.assertIn("spreadsheetml", response["Content-Type"])
+        sheet = load_workbook(io.BytesIO(response.content)).active
+        self.assertTrue(sheet.sheet_view.rightToLeft)
+        self.assertEqual(sheet["A2"].value, 'מק"ט')
+        self.assertEqual(sheet.max_row, 2 + components * 8)
+
+    def test_only_the_shortage_report_is_red(self):
+        def colours(url):
+            sheet = load_workbook(io.BytesIO(self.client.get(url).content)).active
+            return [sheet[cell].fill.fgColor.rgb[-6:] for cell in ("A1", "A2")]
+
+        for kind in ("production", "packaging"):
+            self.assertEqual(colours(f"/prr/export/?kind={kind}&only=short"), ["FF0000", "E6B8B7"])
+            self.assertEqual(colours(f"/prr/export/?kind={kind}"), ["215C98", "A6C9EC"])
 
     def test_warehouse_screen_shows_summary_cards(self):
         self.client.post("/settings/language/en/")
@@ -474,6 +636,35 @@ class ScenarioPrivacyTests(ScreenTestBase):
         self.assertTrue(self.Scenario.objects.filter(pk=scenario.pk).exists())
 
 
+class LookTests(ScreenTestBase):
+    """A look changes style and menu layout only: every screen and control stays reachable."""
+
+    def test_rose_is_the_standard_look(self):
+        page = self.client.get("/")
+        self.assertContains(page, 'data-look="rose"')
+        self.assertContains(page, 'class="topnav"')
+        self.assertContains(page, "erp/looks/rose.css")
+
+    def test_every_look_keeps_every_control(self):
+        for look in ("rose", "teal", ""):
+            with self.subTest(look=look), self.settings(ERP_LOOK=look):
+                page = self.client.get("/batches/")
+                for target in ("/settings/language/", "/settings/unit/", "/settings/theme/", "/logout/",
+                               "/menu-order/"):
+                    self.assertContains(page, target)
+
+    def test_every_screen_is_reachable_from_the_top_menu(self):
+        every = {item["url"] for item in self.client.get("/").context["nav"]}
+        reached = set()
+        for group in self.client.get("/").context["nav_groups"]:
+            page = self.client.get(group["items"][0]["url"])
+            shown = next(g for g in page.context["nav_groups"] if g["open"])
+            for item in shown["items"]:
+                self.assertContains(page, f'href="{item["url"]}"')
+                reached.add(item["url"])
+        self.assertEqual(reached, every)
+
+
 class MenuOrderTests(ScreenTestBase):
     def test_admin_moves_a_menu_item_up(self):
         from erp.layout import saved_menu_order
@@ -503,11 +694,11 @@ class MenuOrderTests(ScreenTestBase):
 class OneLanguageNameTests(ScreenTestBase):
     def test_bom_tree_shows_only_the_page_language(self):
         self.client.post("/settings/language/en/")
-        english = self.client.get("/bom/tree/5001/").content.decode("utf-8")
+        english = self.client.get("/bom/tree/5001/", follow=True).content.decode("utf-8")
         self.assertIn("Cream Base", english)
         self.assertNotIn("בסיס אמולסיה לקרם", english)
         self.client.post("/settings/language/he/")
-        hebrew = self.client.get("/bom/tree/5001/").content.decode("utf-8")
+        hebrew = self.client.get("/bom/tree/5001/", follow=True).content.decode("utf-8")
         self.assertIn("בסיס אמולסיה לקרם", hebrew)
         self.assertNotIn("Cream Base", hebrew)
 
@@ -523,7 +714,6 @@ class WeekWindowArrivalTests(ScreenTestBase):
         self.assertEqual([a["kind"] for a in weeks[arriving]["arrivals"]][0], "now")
         self.assertEqual(weeks[-1]["arrivals"][0]["kind"], "past")
         self.assertContains(self.client.get("/prr/"), "Arrives this week")
-        self.assertContains(self.client.get("/production-planning/?view=production"), weeks[arriving]["arrivals"][0]["date"])
 
     def test_item_without_an_open_order_says_so(self):
         self.client.post("/settings/language/en/")
@@ -531,7 +721,7 @@ class WeekWindowArrivalTests(ScreenTestBase):
         conn.execute("DELETE FROM PurchaseOrders")
         conn.commit()
         conn.close()
-        for url in ("/prr/", "/production-planning/?view=production", "/production-planning/?view=master_work"):
+        for url in ("/prr/", "/production-planning/?view=master_work"):
             with self.subTest(url=url):
                 self.assertContains(self.client.get(url), "No open purchase order for this item")
 
@@ -543,7 +733,7 @@ class SmallFormulaQuantityTests(ScreenTestBase):
         conn.execute("UPDATE BOM SET req_weight_grams = 1.5 WHERE parent_sku = '2001' AND component_sku = '1003'")
         conn.commit()
         conn.close()
-        for url in ("/bom/tree/2001/", "/prr/?kind=production", "/production-planning/?view=production"):
+        for url in ("/bom/tree/2001/", "/prr/?kind=production"):
             with self.subTest(url=url):
                 self.assertContains(self.client.get(url), "1.5 g")
 

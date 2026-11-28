@@ -118,8 +118,8 @@ def quick_command(request):
             "erp/quick_command.html",
             title=page.L("סוכן פקודות מהיר", "Quick command agent"),
             subtitle=page.L(
-                "הזן/י כמות ויחידה מפורשות ואחריהן מק\"ט, לדוגמה: `הוסף 5 קילו ל-1001` או `הוסף 300 יחידות ל-3001`.",
-                "Enter an amount and explicit unit followed by an SKU, e.g. `add 5 kg to 1001` or `add 300 units to 3001`.",
+                "הזן/י כמות ויחידה מפורשות ואחריהן מק\"ט, לדוגמה: “הוסף 5 קילו ל-1001” או “הוסף 300 יחידות ל-3001”.",
+                "Enter an amount and explicit unit followed by an SKU, e.g. “add 5 kg to 1001” or “add 300 units to 3001”.",
             ),
             preview=preview,
             pending_missing=pending is not None and preview is None,

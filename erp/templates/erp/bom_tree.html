@@ -10,11 +10,34 @@
   </div>
   <div class="page-actions">
     <a href="{% url 'bom' %}" class="btn-ghost">{% if is_he %}חזרה לרשימה{% else %}Back to list{% endif %}</a>
+    {% if product %}
+    <a href="{{ edit_url }}" class="btn-ghost">{% if is_he %}ערוך נוסחה{% else %}Edit formula{% endif %}</a>
+    <a href="{{ add_option_url }}" class="btn-primary">{% if is_he %}הוסף אפשרות אריזה{% else %}Add packaging option{% endif %}</a>
+    {% else %}
     <a href="{{ edit_url }}" class="btn-primary">{% if is_he %}ערוך עץ{% else %}Edit tree{% endif %}</a>
+    {% endif %}
   </div>
 </div>
 
 <section class="metrics">
+  {% if product %}
+  <div class="metric">
+    <div class="metric-label">{% if is_he %}מלאי בלק{% else %}Bulk stock{% endif %}</div>
+    <div class="metric-value">{{ parent_stock|safe }}</div>
+  </div>
+  <div class="metric">
+    <div class="metric-label">{% if is_he %}חומרי גלם בנוסחה{% else %}Raw materials in the formula{% endif %}</div>
+    <div class="metric-value">{{ components_count }}</div>
+  </div>
+  <div class="metric">
+    <div class="metric-label">{% if is_he %}אפשרויות אריזה{% else %}Packaging options{% endif %}</div>
+    <div class="metric-value">{{ options_count }}</div>
+  </div>
+  <div class="metric">
+    <div class="metric-label">{% if is_he %}מגביל: אפשר לייצר עד{% else %}Limiting: can make up to{% endif %}</div>
+    <div class="metric-value">{{ bottleneck }}</div>
+  </div>
+  {% else %}
   <div class="metric">
     <div class="metric-label">{% if is_he %}סוג המוצר{% else %}Product type{% endif %}</div>
     <div class="metric-value"><span class="type-badge type-{{ parent_type|lower }}">{{ parent_type }}</span></div>
@@ -31,11 +54,12 @@
     <div class="metric-label">{% if is_he %}מגביל: אפשר לייצר עד{% else %}Limiting: can make up to{% endif %}</div>
     <div class="metric-value">{{ bottleneck }}</div>
   </div>
+  {% endif %}
 </section>
 
-<section class="tree-card">
+<section class="tree-card{% if product %} product-tree{% endif %}">
   <header class="tree-root">
-    <span class="code">{{ parent_sku }}</span>
+    {% if not product %}<span class="code">{{ parent_sku }}</span>{% endif %}
     <strong>{{ parent_name }}</strong>
   </header>
 
@@ -43,9 +67,10 @@
   <div class="tree-branch">
     <div class="tree-branch-title">
       <span>{{ branch.label }}</span>
-      <span class="tree-count">{{ branch.rows|length }}</span>
+      <span class="tree-count">{{ branch.count }}</span>
     </div>
 
+    {% if not branch.rows %}<p class="tree-empty">{{ branch.empty }}</p>{% else %}
     <div class="tree-head" aria-hidden="true">
       <span>{% if is_he %}מק"ט{% else %}SKU{% endif %}</span>
       <span>{% if is_he %}שם{% else %}Name{% endif %}</span>
@@ -57,10 +82,10 @@
 
     <ul class="tree">
       {% for r in branch.rows %}
-      <li class="tree-node">
+      <li class="tree-node"{% if r.edit_url %} id="opt-{{ r.sku }}"{% endif %}>
         <div class="tree-row">
           <span class="code">{{ r.sku }}</span>
-          <span class="tree-name">{{ r.name }}</span>
+          <span class="tree-name"{% if r.full_name %} title="{{ r.full_name }}"{% endif %}>{{ r.name }}{% if r.edit_url %} <a class="tree-edit" href="{{ r.edit_url }}">{% if is_he %}ערוך{% else %}Edit{% endif %}</a>{% endif %}</span>
           <span><span class="type-badge type-{{ r.type|lower }}">{{ r.type }}</span></span>
           <span class="tree-num">{{ r.ratio|safe }}</span>
           <span class="tree-num">{{ r.stock|safe }}</span>
@@ -87,6 +112,7 @@
       </li>
       {% endfor %}
     </ul>
+    {% endif %}
   </div>
   {% empty %}
   <p class="muted">{% if is_he %}לעץ הזה אין רכיבים עדיין.{% else %}This tree has no components yet.{% endif %}</p>

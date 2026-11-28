@@ -61,7 +61,12 @@ def nav_groups(items: list[dict], lang: str) -> list[dict]:
         members = [i for i in items if i["group"] == key]
         if members:
             groups.append({"label": labels[key], "items": members})
-    return [g for g in groups if g["items"]]
+    shown = [g for g in groups if g["items"]]
+    # The top menu opens the area of the current screen, or the first one when no screen is current.
+    current = next((g for g in shown if any(i["active"] for i in g["items"])), shown[0] if shown else None)
+    for g in shown:
+        g["open"] = g is current
+    return shown
 
 
 def safe_next(request, default: str) -> str:

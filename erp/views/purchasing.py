@@ -10,6 +10,7 @@ from django.shortcuts import redirect
 
 from cosmetics_erp.formatting import format_date
 from cosmetics_erp.services.change_review import summarize_editor_changes
+from cosmetics_erp.services.excel import CONTENT_TYPE
 from cosmetics_erp.services.mrp import monthly_summary, mrp_suggestions, week_starts, weekly_excel_bytes
 from cosmetics_erp.services.planning import get_plan_start
 
@@ -386,11 +387,9 @@ def mrp_export(request):
     with Page(request, "mrp") as page:
         _catalog, suggestions = _mrp_inputs(page)
         headers = MRP_HEADERS_HE if page.is_he else MRP_HEADERS_EN
-        data = weekly_excel_bytes(suggestions, page.plan_start, headers) if not suggestions.empty else b""
-        response = HttpResponse(
-            data,
-            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        )
+        title = page.L("תכנון רכש (MRP) — פירוט שבועי", "Purchase planning (MRP) — weekly detail")
+        data = weekly_excel_bytes(suggestions, page.plan_start, headers, title=title, rtl=page.is_he)
+        response = HttpResponse(data, content_type=CONTENT_TYPE)
         response["Content-Disposition"] = f'attachment; filename="mrp-weekly-{date.today():%Y%m%d}.xlsx"'
         return response
 

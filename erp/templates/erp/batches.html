@@ -44,7 +44,7 @@
     </tr></thead>
     <tbody>
     {% for r in stock.rows %}
-      <tr{% if r.expired %} class="row-expired"{% endif %}><td>{{ r.batch_no }}</td><td>{{ r.remaining|safe }}</td><td>{{ r.expiry }}</td><td>{{ r.days_left }}</td><td>{{ r.status }}</td><td>{{ r.source }}</td><td>{{ r.received }}</td><td>{{ r.name }}</td><td>{{ r.sku }}</td></tr>
+      <tr{% if r.expired %} class="row-expired"{% elif r.soon %} class="row-soon"{% endif %}><td>{{ r.batch_no }}</td><td>{{ r.remaining|safe }}</td><td>{% if r.expired %}<span class="exp-badge-bad" title="{% if is_he %}פג תוקף{% else %}Expired{% endif %}">{{ r.expiry }}</span>{% elif r.soon %}<span class="exp-badge-warn" title="{% if is_he %}קרוב לתפוגה{% else %}Expires soon{% endif %}">{{ r.expiry }}</span>{% else %}{{ r.expiry }}{% endif %}</td><td>{{ r.days_left }}</td><td>{{ r.status }}</td><td>{{ r.source }}</td><td>{{ r.received }}</td><td>{{ r.name }}</td><td>{{ r.sku }}</td></tr>
     {% endfor %}
     </tbody>
   </table></div>
@@ -86,8 +86,8 @@
     {% csrf_token %}<input type="hidden" name="action" value="review"><input type="hidden" name="sku" value="{{ receipt.selected }}">
     <p class="muted small">{% if is_he %}הוספת מלאי תעדכן גם את יתרת המק"ט. בדוק/י אצווה ותפוגה לפני האישור.{% else %}A receipt updates both the batch and SKU balance. Review the batch and expiry before confirming.{% endif %}</p>
     <div class="grid-3">
-      <label>{% if is_he %}כמות ({{ unit_label }}){% else %}Quantity ({{ unit_label }}){% endif %}
-        <span class="qty-wrap"><input name="amount" value="1" inputmode="decimal"><span class="qty-unit">{{ w_label }} / {{ u_label }}</span></span></label>
+      <label>{% if is_he %}כמות ({{ receipt.unit_label }}){% else %}Quantity ({{ receipt.unit_label }}){% endif %}
+        <span class="qty-wrap"><input name="amount" value="1" inputmode="decimal"><span class="qty-unit">{{ receipt.unit_label }}</span></span></label>
       <label>{% if is_he %}מספר אצווה{% else %}Batch number{% endif %}
         <input name="batch" value="{{ receipt.default_batch }}"></label>
       <label>{% if is_he %}תאריך תפוגה{% else %}Expiry date{% endif %}

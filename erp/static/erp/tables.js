@@ -1,6 +1,6 @@
 // Shared table look for the whole ERP, following the reference screens.
 // Every table in a .table-wrap gets: a card with its section title and row count, a search box,
-// an "export to Excel" button (CSV that Excel opens), status pills, and for read-only tables
+// an "export to Excel" button, status pills, and for read-only tables
 // click-to-sort headers and 25 rows per page.
 // Editable tables (class "editor") keep every row in the page so the form still saves them;
 // search only hides rows. Matrix and PRR grids are left alone.
@@ -12,8 +12,10 @@
   var STATUS_HEAD = /סטטוס|status/i;
   var isHe = (document.documentElement.lang || 'he') === 'he';
   var T = isHe
-    ? { search: 'חיפוש...', rows: 'שורות', of: 'מתוך', shown: 'מוצגות', prev: 'הקודם', next: 'הבא', page: 'עמוד', exportBtn: 'ייצא לאקסל' }
-    : { search: 'Search...', rows: 'rows', of: 'of', shown: 'Showing', prev: 'Prev', next: 'Next', page: 'Page', exportBtn: 'Export to Excel' };
+    ? { search: 'חיפוש...', rows: 'שורות', of: 'מתוך', shown: 'מוצגות', prev: 'הקודם', next: 'הבא', page: 'עמוד', exportBtn: 'ייצא לאקסל',
+        exportFail: 'הייצוא נכשל. רענן את הדף ונסה שוב.' }
+    : { search: 'Search...', rows: 'rows', of: 'of', shown: 'Showing', prev: 'Prev', next: 'Next', page: 'Page', exportBtn: 'Export to Excel',
+        exportFail: 'The export failed. Refresh the page and try again.' };
   var EXPORT_ICON = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">' +
     '<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>';
 
@@ -42,33 +44,55 @@
     return isNaN(n) ? null : n;
   }
 
-  function csvCell(value) {
-    var s = String(value).replace(/"/g, '""');
-    return /[",\n]/.test(s) ? '"' + s + '"' : s;
-  }
-
   function headerRow(table) {
     return table.tHead && table.tHead.rows.length ? table.tHead.rows[table.tHead.rows.length - 1] : null;
   }
 
-  function exportCsv(table, rows, name) {
-    var head = headerRow(table);
-    var lines = [];
-    if (head) {
-      lines.push(Array.prototype.map.call(head.cells, function (c) { return csvCell((c.textContent || '').trim()); }).join(','));
-    }
-    rows.forEach(function (tr) {
-      lines.push(Array.prototype.map.call(tr.cells, function (c) { return csvCell(cellText(c)); }).join(','));
+  // The heading above a table that has no section title of its own.
+  function headingBefore(element) {
+    var found = '';
+    Array.prototype.forEach.call(document.querySelectorAll('main h1, main h2'), function (h) {
+      var before = h.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING;
+      var words = h.textContent.replace(/\s+/g, ' ').trim();
+      if (before && words) found = words;
     });
-    // A byte-order mark makes Excel read Hebrew text correctly.
-    var blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url;
-    a.download = (name || 'table') + '-' + new Date().toISOString().slice(0, 10) + '.csv';
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 0);
+    return found;
+  }
+
+  // The server turns the rows on screen into a formatted .xlsx file.
+  function exportExcel(table, rows, title, button) {
+    var head = headerRow(table);
+    var data = {
+      title: title,
+      rtl: isHe,
+      headers: head ? Array.prototype.map.call(head.cells, cellText) : [],
+      rows: rows.map(function (tr) { return Array.prototype.map.call(tr.cells, cellText); })
+    };
+    var name = (title || 'table').replace(/[^\w֐-׿-]+/g, '_').replace(/^_+|_+$/g, '') || 'table';
+    button.disabled = true;
+    fetch(document.body.dataset.excelUrl, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': document.body.dataset.csrf },
+      body: JSON.stringify(data)
+    }).then(function (response) {
+      // A signed-out session answers with the sign-in page instead of a file.
+      var type = response.headers.get('Content-Type') || '';
+      if (!response.ok || type.indexOf('spreadsheetml') === -1) throw new Error('export failed');
+      return response.blob();
+    }).then(function (blob) {
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = name + '-' + new Date().toISOString().slice(0, 10) + '.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 0);
+    }).catch(function () {
+      window.alert(T.exportFail);
+    }).then(function () {
+      button.disabled = false;
+    });
   }
 
   // Status column: plain text becomes a coloured pill, as in the reference screens.
@@ -93,6 +117,7 @@
 
   function pillClass(text) {
     var t = text.toLowerCase();
+    if (/draft|טיוטה/.test(t)) return 'pill-draft';
     if (/received|delivered|done|הושלם|נמסר|התקבל|ok|פעיל|active|confirmed/.test(t)) return 'pill-closed';
     if (/cancel|בוטל|expired|שפג|חסר|bad/.test(t)) return 'pill-bad';
     return 'pill-open';
@@ -115,6 +140,9 @@
     var headCells = head ? head.cells : [];
 
     var section = wrap.closest('.block');
+    // A section's heading belongs to its first table. A second table (such as the week editor
+    // folded under the weekly plan) must not take the heading away from it.
+    if (section && section.querySelector('.table-wrap') !== wrap) section = null;
     var heading = section ? section.querySelector(':scope > h2') : null;
     var title = heading ? heading.textContent.trim() : '';
     if (heading) heading.style.display = 'none';
@@ -213,8 +241,9 @@
       applyFilter();
     });
 
-    bar.querySelector('.grid-export').addEventListener('click', function () {
-      exportCsv(table, state.filtered, (title || 'table').replace(/[^\w֐-׿-]+/g, '_'));
+    var exportButton = bar.querySelector('.grid-export');
+    exportButton.addEventListener('click', function () {
+      exportExcel(table, state.filtered, title || headingBefore(wrap), exportButton);
     });
 
     if (!editable) {
