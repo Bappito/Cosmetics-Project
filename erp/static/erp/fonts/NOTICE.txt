@@ -1,0 +1,18 @@
+IBM Plex Sans and IBM Plex Sans Hebrew
+Copyright © 2017 IBM Corp. with Reserved Font Name "Plex".
+
+Licensed under the SIL Open Font License, Version 1.1. The full text is in OFL.txt, taken from
+https://github.com/google/fonts (ofl/ibmplexsans/OFL.txt).
+
+Source: Google Fonts (fonts.gstatic.com), downloaded 2026-11-27.
+  IBM Plex Sans v23         latin and latin-ext subsets, one variable file each (weights 300-700)
+  IBM Plex Sans Hebrew v12  hebrew subset, weights 300, 400, 600 and 700
+
+Keep OFL.txt with the font files wherever the app is copied or published.
+
+Heebo and Rubik (used only by the comparison looks, static/erp/looks/)
+Copyright 2014 The Heebo Project Authors (https://github.com/OdedEzer/heebo)
+Copyright 2015 The Rubik Project Authors (https://github.com/googlefonts/rubik)
+Licensed under the SIL Open Font License, Version 1.1: see OFL-Heebo.txt and OFL-Rubik.txt.
+Source: Fontsource, downloaded with Font Pool 1.4.1 on 2026-11-28; one variable file per
+subset (hebrew, latin, latin-ext).

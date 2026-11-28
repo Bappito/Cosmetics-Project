@@ -103,5 +103,5 @@ def test_weekly_excel_keeps_week_detail(tmp_path):
     assert list(back.columns) == headers
     row = back.iloc[0]
     assert row["Week"] == "W3"
-    assert row["Week start"] == "06/12/2026"
+    assert row["Week start"] == pd.Timestamp("2026-12-06")  # a real Excel date, so it sorts
     assert row["Unit"] == "g"

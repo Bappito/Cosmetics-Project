@@ -6,17 +6,18 @@ product that consumes a component, so the colours match the warehouse picture ev
 """
 from __future__ import annotations
 
-import csv
 from collections import defaultdict
 from datetime import date, timedelta
 
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponse, HttpResponseRedirect
+from django.http import HttpResponseRedirect
 from django.urls import reverse
 
+from cosmetics_erp.services.excel import BLUE, RED
 from cosmetics_erp.services.where_used import COVERED, IDLE, READY, SHORT, WEEKS, readiness
 
 from .arrivals import arrivals_for_week, open_arrivals
+from .exports import excel_response
 from .page import Page
 
 KINDS = {
@@ -36,6 +37,8 @@ STATUS_PILL = {
 }
 CELL_CLASS = {READY: "prr-green", COVERED: "prr-yellow", SHORT: "prr-red", IDLE: "prr-none"}
 SEVERITY = [SHORT, COVERED, READY, IDLE]
+PRR_HEADERS_HE = ["מק\"ט", "פריט", "ספק", "שבוע", "סטטוס", "מלאי כולל משלוחים", "מלאי ללא משלוחים", "נדרש"]
+PRR_HEADERS_EN = ["SKU", "Item", "Supplier", "Week", "Status", "Stock after arrivals", "Stock without arrivals", "Needed"]
 
 
 def _bom_rows(page: Page) -> list[dict]:
@@ -247,18 +250,25 @@ def prr_packaging(request):
 
 @login_required
 def prr_export(request):
-    """CSV of the PRR view: one line per component and week. ?only=short keeps only the shortages."""
+    """Excel of the PRR view: one line per component and week. ?only=short keeps only the shortages."""
     kind = _kind_from(request)
+    short_only = request.GET.get("only") == "short"
     with Page(request, "prr") as page:
         rows, _ = _filtered(page, request, kind)
-        if request.GET.get("only") == "short":
+        if short_only:
             rows = [r for r in rows if r["worst"] == SHORT]
-        response = HttpResponse(content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = f'attachment; filename="prr-{kind}.csv"'
-        writer = csv.writer(response)
-        writer.writerow(["SKU", "Item", "Supplier", "Week", "Status", "Stock after arrivals", "Stock without arrivals", "Needed"])
-        for r in rows:
-            for w in r["weeks"]:
-                writer.writerow([r["sku"], r["name"], r["supplier"], w["week"], w["status"],
-                                 round(w["after"], 3), round(w["stock_only"], 3), round(w["used"], 3)])
-        return response
+        report = (page.L("PRR — דוח חוסרים", "PRR — shortage report") if short_only
+                  else page.L("PRR — מוכנות פרויקט", "PRR — project readiness"))
+        lines = [
+            [r["sku"], r["name"], r["supplier"], w["week"], page.L(*STATUS_PILL[w["status"]][:2]),
+             round(w["after"], 3), round(w["stock_only"], 3), round(w["used"], 3)]
+            for r in rows for w in r["weeks"]
+        ]
+        return excel_response(
+            f"prr-{kind}{'-shortages' if short_only else ''}.xlsx",
+            f"{report} — {page.L(*KINDS[kind][1:])}",
+            PRR_HEADERS_HE if page.is_he else PRR_HEADERS_EN,
+            lines,
+            rtl=page.is_he,
+            fills=RED if short_only else BLUE,
+        )

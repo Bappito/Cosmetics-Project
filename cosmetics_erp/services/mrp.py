@@ -17,6 +17,8 @@ from datetime import date, timedelta
 
 import pandas as pd
 
+from .excel import workbook_bytes
+
 WEEKS = [f"W{i}" for i in range(1, 9)]
 WEIGHT_TYPES = ("RAW", "BULK")
 BUYABLE_TYPES = ("RAW", "PKG")
@@ -169,10 +171,9 @@ def weekly_export(suggestions: pd.DataFrame, plan_start: date, headers: list[str
     return out
 
 
-def weekly_excel_bytes(suggestions: pd.DataFrame, plan_start: date, headers: list[str]) -> bytes:
-    from io import BytesIO
-    table = weekly_export(suggestions, plan_start, headers)
-    buffer = BytesIO()
-    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
-        table.to_excel(writer, index=False, sheet_name="MRP weekly")
-    return buffer.getvalue()
+def weekly_excel_bytes(
+    suggestions: pd.DataFrame, plan_start: date, headers: list[str], *, title: str = "", rtl: bool = False
+) -> bytes:
+    """The formatted Excel file. With nothing to buy it holds the headings only."""
+    rows = [] if suggestions.empty else weekly_export(suggestions, plan_start, headers).values.tolist()
+    return workbook_bytes(title, headers, rows, rtl=rtl)

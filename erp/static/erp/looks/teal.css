@@ -1,0 +1,75 @@
+/* "Teal on paper": loaded after app.css when ERP_LOOK is "teal". Heebo, a teal side menu,
+   soft corners. Only colours, type and shape change; every screen keeps its content. */
+:root[data-look="teal"] {
+  --bg: #f7f9f8; --surface: #ffffff; --surface-2: #ebf0ee; --field: #ffffff;
+  --text: #10272b; --muted: #4a6165; --border: #dde6e4; --border-strong: #7f9c99;
+  --primary: #06525c; --primary-soft: #dcefed; --primary-text: #06525c;
+  --solid: #06525c; --solid-hover: #043f47; --solid-active: #022b31;
+  --hover: #e2ecea; --row-hover: #f1f6f5; --selected: #d5e6e4; --tab-idle: #ebf0ee; --none-fill: #ebf0ee;
+  --bad-row: #ffe0e2; --bad-fill: #c4151f; --bad-line: #8f0f17;
+  --radius: 12px; --radius-sm: 8px; --radius-xs: 6px; --control-h: 42px;
+  --font: "Heebo", "Segoe UI", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-look="teal"]:not([data-theme="light"]) {
+    --bg: #0c1617; --surface: #132123; --surface-2: #1c2f32; --field: #1c2f32;
+    --text: #e8f1f0; --muted: #a9c1bf; --border: #29413f; --border-strong: #628280;
+    --primary: #67d3da; --primary-soft: #123b40; --primary-text: #92e2e7;
+    --solid: #0f737f; --solid-hover: #128593; --solid-active: #0a545d;
+    --hover: #24393c; --row-hover: #192a2c; --selected: #2c4548; --tab-idle: #0c1617; --none-fill: #1c2f32;
+    --bad-row: #521b21; --bad-fill: #c4151f; --bad-line: #ff8389;
+  }
+}
+:root[data-look="teal"][data-theme="dark"] {
+  --bg: #0c1617; --surface: #132123; --surface-2: #1c2f32; --field: #1c2f32;
+  --text: #e8f1f0; --muted: #a9c1bf; --border: #29413f; --border-strong: #628280;
+  --primary: #67d3da; --primary-soft: #123b40; --primary-text: #92e2e7;
+  --solid: #0f737f; --solid-hover: #128593; --solid-active: #0a545d;
+  --hover: #24393c; --row-hover: #192a2c; --selected: #2c4548; --tab-idle: #0c1617; --none-fill: #1c2f32;
+  --bad-row: #521b21; --bad-fill: #c4151f; --bad-line: #ff8389;
+}
+
+[data-look="teal"] body { letter-spacing: 0; }
+
+/* Side menu: teal, the current screen on a white chip */
+[data-look="teal"] .sidebar {
+  --side-bg: #06525c; --surface: #0a606b; --surface-2: #0a606b; --text: #ffffff; --muted: #b9dad8;
+  --border: #1f6d76; --border-strong: #6fa6aa; --hover: #0e6773; --selected: #ffffff;
+  --primary: #06525c; --primary-soft: #ffffff; --primary-text: #ffffff;
+  border: 0;
+}
+[data-look="teal"] .brand-mark { background: #ffffff; color: #06525c; }
+[data-look="teal"] .nav-item { margin-inline: 10px; padding-inline: 10px; border-radius: var(--radius-sm); }
+[data-look="teal"] .nav-item.active { background: #ffffff; color: #06525c; }
+[data-look="teal"] .nav-item.active .nav-icon { color: #06525c; }
+[data-look="teal"] .nav-group { margin-inline: 20px; }
+[data-look="teal"] .avatar { background: #ffffff; color: #06525c; }
+[data-look="teal"] .app.collapsed .nav-item { padding-inline: 0; }
+
+/* Headings: teal and bold, straight on the page */
+[data-look="teal"] .content > .page-header { background: transparent; border: 0; margin-bottom: 20px; padding-bottom: 0; }
+[data-look="teal"] .content > .page-header h1 { font-size: 32px; font-weight: 700; color: var(--primary-text); }
+[data-look="teal"] .content :is(.block > h2, .card h2, .grid-title, .table-toolbar h2, h3) { color: var(--primary-text); font-weight: 700; }
+[data-look="teal"] .content thead th { color: var(--muted); font-weight: 500; }
+
+/* Surfaces and fields */
+[data-look="teal"] .content :is(.metric, .notice, .segmented, .prr-legend, .pack-option),
+[data-look="teal"] .content > .block:not(.table-section, .card):not(:has(.card, .table-card, .metrics)) { border-radius: var(--radius); }
+[data-look="teal"] .segmented { overflow: hidden; }
+[data-look="teal"] .seg.active { background: var(--solid); color: #ffffff; }
+[data-look="teal"] .content :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea),
+[data-look="teal"] .login-card input {
+  background-color: var(--field); border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+}
+
+/* Dashboard tiles */
+[data-look="teal"] .dash-tabs { gap: 12px; margin-bottom: 20px; }
+[data-look="teal"] .dash-tab { border: 2px solid transparent; border-radius: var(--radius); }
+[data-look="teal"] .dash-tab.active { border-color: var(--primary); box-shadow: none; }
+/* The tile's colour is a dot beside its name; a thick edge would fight the round corners. */
+[data-look="teal"] .dash-tab-label::before {
+  content: ""; display: inline-block; width: 10px; height: 10px; margin-inline-end: 8px;
+  border-radius: 50%; background: var(--tone);
+}
+[data-look="teal"] .dash-tab-value { font-weight: 500; }
+[data-look="teal"] .content .block.dash-panel { box-shadow: none; }

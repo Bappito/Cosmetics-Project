@@ -10,6 +10,7 @@ from django.shortcuts import redirect
 from cosmetics_erp.formatting import format_date
 from cosmetics_erp.services.planning import PlanningService
 
+from ..dashboard import EXPIRY_WARNING_DAYS
 from .page import Page
 
 WEIGHT_TYPES = ("RAW", "BULK")
@@ -48,6 +49,7 @@ def _stock_tab(page: Page, df_b: pd.DataFrame, params):
             "expiry": format_date(r["expiry_date"], is_he=page.is_he),
             "days_left": "-" if (dl is None or pd.isna(dl)) else str(int(dl)),
             "expired": dl is not None and not pd.isna(dl) and dl < 0,
+            "soon": dl is not None and not pd.isna(dl) and 0 <= dl <= EXPIRY_WARNING_DAYS,
             "status": L("פעילה", "Active") if r["status"] == "Active" else L("אזלה", "Depleted"),
             "source": r["source"],
             "received": format_date(r["received_date"], is_he=page.is_he),

@@ -17,20 +17,24 @@ The app is not deployed yet. It runs on a local computer at http://localhost:800
 - **Stock summary** — totals by warehouse and by item type, plus a check that compares catalog balances with the sum of their active batches.
 - **Purchase orders** — two screens: **Purchase orders** (a read-only list of all orders, with search and a status filter) and **Purchase orders management** (edit, review, and receive an order into a warehouse).
 - **Purchase planning (MRP)** — works out what to buy from the eight-week plan. Suggestions are rounded to the minimum order quantity and can become draft POs.
-- **Product trees (BOM)** — a list of all parent products. Each product opens a tree page with its components, stock, ratio to the parent and how many parent units the stock covers. A bulk component opens to show its own raw materials. Amounts under one kilogram are shown in grams.
+- **Product trees (BOM)** — one tree per product (per bulk). The tree has two branches: the bulk with its raw materials, and the packaging options, such as 100 ml, 500 ml and 1 L, each with its packaging items, stock and how many units can be filled. A new packaging option is added from the tree and starts with the bulk filled in. Behind the screen every option is still its own finished-product SKU, so stock, planning and prices stay separate per size. A finished product that is not made from exactly one bulk can still be opened; one with no bulk is listed apart. Amounts under one kilogram are shown in grams.
 - **Pack sizes** — packaging belongs to the finished product, not to the bulk. Make each size (for example 500 ml and 1 L of the same shampoo) its own finished product, with a tree that holds the bulk in grams plus its packaging.
-- **Production planning** — one page with three tabs: production line, packaging, and master work. Each shows the weekly plan, component use per SKU (one row per component, with a total across all products that use it), and the cumulative balance.
-- **PRR (project readiness)** — one screen with a switch between **Production** (bulk products and their raw materials) and **Packaging** (finished products and their bulk and packaging). It shows the stock for every week (also weeks without production), the users of each component, supplier, open orders and alternatives, and exports the view or a shortage report as CSV. See [Reading the PRR board](#reading-the-prr-board).
-- **Week windows** — clicking a week cell in the PRR or production planning opens a floating window beside it, without moving the table. It shows the week's calculation and when purchase orders arrive: date, days away or days late, quantity and order number. It closes with the X button, Escape or a click outside.
+- **Production planning** — one page with three tabs: production line, packaging, and master work. The production line and packaging tabs hold the weekly plan and the form that reports a run; master work shows how many units can be made each week. Component stock and shortages are on the PRR board.
+- **PRR (project readiness)** — one screen with a switch between **Production** (bulk products and their raw materials) and **Packaging** (finished products and their bulk and packaging). It shows the stock for every week (also weeks without production), the users of each component, supplier, open orders and alternatives, and exports the view or a shortage report to Excel. See [Reading the PRR board](#reading-the-prr-board).
+- **Week windows** — clicking a week cell in the PRR or the master work tab opens a floating window beside it, without moving the table. It shows the week's calculation and when purchase orders arrive: date, days away or days late, quantity and order number. It closes with the X button, Escape or a click outside.
 - **Batches and traceability** — batch balances and expiry, manual receipts, and consumption links. Production and packaging use batches in FEFO order (earliest expiry first), so several batches of the same material can be used in one run.
 - **My simulator** — a private what-if scenario for each user: planned orders by week, with the shortages they would cause. A scenario can be shared for viewing; shared scenarios are read-only for everyone else.
 - **Projects, alternative SKUs and shipments** — read-only lists with demo data.
 - **Change log, backups and undo** — every save is preceded by a backup, and every backup and undo is written to the change log.
 - **Quick command** — add stock with a simple text command such as `תוסיף 5 קילו ל-1001`. This is a local parser; no external AI service is called.
-- **Tables** — list tables have a search box, click-to-sort headers, paging, and an export to Excel (CSV, which Excel opens with Hebrew text intact). A row count appears when some rows are hidden. The weekly boards (PRR and planning) are not changed by these tools.
+- **Tables** — list tables have a search box, click-to-sort headers, paging, and an export to Excel. Every Excel file the app produces (tables, PRR reports, weekly purchase planning) has the same look: a title row, a coloured header row and bordered rows, right to left in Hebrew. The colours are blue, except in the PRR shortage report, which is red. A row count appears when some rows are hidden. The weekly boards (PRR and planning) are not changed by these tools.
 - **Admin menu order** — an admin can move sidebar items up or down. The order applies to every user.
 - **Language and units** — Hebrew/English. Item names that are written in two languages show only the current language. Weight can be shown in grams or kilograms.
 - **Light, dark and phone** — both themes follow the sidebar switch. On narrow screens the menu becomes one swipeable row, and the PRR hides the products and supplier columns so the weeks fit.
+
+## Design
+
+The look is described in [`DESIGN.md`](./DESIGN.md). It follows the IBM style file from [awesome-design-md](https://github.com/voltagent/awesome-design-md) (MIT licence), a copy of which is in `design-references/`.
 
 ## Requirements
 
@@ -56,6 +60,23 @@ The app uses two SQLite files:
 
 - `cosmetics_3sim_erp.db` — the business data (catalog, batches, purchase orders, planning, scenarios' shared data). On first use it is filled with demo data.
 - `django.sqlite3` — users, groups, sessions and personal scenarios.
+
+## Try it in GitHub Codespaces
+
+For testing without installing anything. It runs the app temporarily from the code on GitHub.
+
+1. Open https://codespaces.new/Bappito/Cosmetics-Project and create the codespace.
+2. Wait for the setup to finish. The site starts by itself on port 8000.
+3. Open a new terminal (the first one is busy running the site) and create your user:
+   ```bash
+   python3 manage.py createsuperuser
+   ```
+4. Open port 8000 from the **Ports** tab (**Open in Browser**) and sign in. If the browser blocks the new tab, use this step.
+
+Notes:
+- The codespace has its own databases with demo data. Data from your computer is not copied.
+- It stops when idle and uses your account's Codespaces allowance. Stop or delete it when you finish.
+- Keep the port **Private**. Debug mode is on and the secret key is the development default, so do not share it publicly.
 
 ## Settings
 
@@ -84,7 +105,7 @@ Permissions added after a group was created are not given to it automatically. C
 
 | Screen | URL | What it is for |
 | --- | --- | --- |
-| Dashboard | `/` | Opening page: expiry and PO counts, what can be packed now, the profit per finished product, and the plan start date. |
+| Dashboard | `/` | Opening page: five tiles that work as tabs (expired batches, batches expiring in 30 days, open purchase orders, what can be packed now, profit per finished product), each showing its table, and the plan start date. It opens on the expired batches when there are any. |
 | Warehouses | `/inventory/` | Four tabs (raw materials, bulk, packaging, ready material): stock, expiry, suppliers, catalog editing, physical count and ERP import. |
 | Purchase orders | `/po-list/` | Read-only list of every order, with search and a status filter. |
 | Stock summary | `/stock-summary/` | Totals by warehouse and item type, and the check of catalog balances against batches. |
@@ -168,10 +189,10 @@ tests/                         Service tests (pytest)
 
 | Cell | Meaning |
 | --- | --- |
-| Quiet tile with a green line | Production uses the item that week and the stock on hand covers it. |
+| Green tile | Production uses the item that week and the stock on hand covers it. |
 | Yellow tile | Covered only because a purchase order arrives. |
 | Red tile with **!** | Short even with every arrival. |
-| Dashed tile, grey number | No production uses the item that week; the stock is shown. |
+| Dashed grey tile, grey number | No production uses the item that week; the stock is shown. |
 | Blue truck | An order arrives that week. |
 | Red truck | That week's order is past its date and not received. |
 | Dashed truck | That week's arrival is only a draft order. |
@@ -278,3 +299,9 @@ Notes:
 ## Database notes
 
 The database runs in WAL mode with a busy timeout, so a few users can read while one writes. Stock changes that do not come from production or packaging, such as physical counts and reconciliations, are logged as `ADJUST` movements and consumption.
+
+## Look
+
+The standard look is `rose`: Rubik font, pink accent, round shapes and the menu across the top. Set the
+`ERP_LOOK` environment variable to `teal` for the teal look with a side menu, or to an empty value for the
+earlier IBM style. The looks live in `erp/static/erp/looks/`; font licences are in `erp/static/erp/fonts/`.

@@ -5,13 +5,33 @@ from __future__ import annotations
 A parent's components must follow the production flow:
     BULK (made per kg)  <- RAW components, quantity in grams per kg
     FG   (packed per unit) <- BULK components (grams per unit) or PKG components (units per unit)
+
+On screen a product is one tree per BULK. Each finished product that uses the bulk is one of its
+packaging options.
 """
+
+import re
 
 ALLOWED_COMPONENTS = {
     "BULK": {"RAW": "weight"},
     "FG": {"BULK": "weight", "PKG": "qty"},
 }
 PARENT_TYPES = tuple(ALLOWED_COMPONENTS.keys())
+
+
+_BULK_MARK = re.compile(r"^בלק\s+|\s+bulk$", re.IGNORECASE)
+
+
+def product_title(bulk_name: str) -> str:
+    """The product's name, from its bulk: without the word "bulk" and a "(ready material)" note."""
+    name = re.sub(r"\s*\((חומר מוכן|ready material)\)\s*$", "", bulk_name.strip(), flags=re.IGNORECASE)
+    return _BULK_MARK.sub("", name).strip() or bulk_name
+
+
+def option_label(option_name: str, title: str) -> str:
+    """What sets a packaging option apart: "Shampoo 500 ml" under "Shampoo" reads "500 ml"."""
+    rest = option_name[len(title):] if option_name.startswith(title) else ""
+    return rest.strip(" -–—") if rest[:1] in (" ", "-", "–", "—") else option_name
 
 
 def allowed_component_types(parent_type: str) -> list[str]:

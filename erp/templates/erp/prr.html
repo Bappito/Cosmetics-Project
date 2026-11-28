@@ -11,6 +11,9 @@
   </div>
 </div>
 
+<div class="segmented prr-switch" role="tablist" aria-label="{% if is_he %}סוג PRR{% else %}PRR type{% endif %}">
+  {% for k in kinds %}<a href="?kind={{ k.key }}" class="seg{% if kind == k.key %} active{% endif %}" role="tab">{{ k.label }}</a>{% endfor %}
+</div>
 <form method="get" class="prr-toolbar">
   <input type="hidden" name="kind" value="{{ kind }}">
   <input type="search" name="q" value="{{ q }}" placeholder="{% if is_he %}חיפוש מקט, מקט לקוח, שם, ספק{% else %}Search SKU, customer SKU, name, supplier{% endif %}">
@@ -25,9 +28,6 @@
   </div>
 </form>
 
-<div class="segmented prr-switch" role="tablist" aria-label="{% if is_he %}סוג PRR{% else %}PRR type{% endif %}">
-  {% for k in kinds %}<a href="?kind={{ k.key }}" class="seg{% if kind == k.key %} active{% endif %}" role="tab">{{ k.label }}</a>{% endfor %}
-</div>
 <div class="prr-legend">
   {% for key, label in legend %}<span class="prr-key"><span class="prr-swatch prr-swatch-{{ key }}"></span>{{ label }}</span>{% endfor %}
   <span class="prr-key"><span class="prr-swatch prr-swatch-none"></span>{% if is_he %}ללא ייצור השבוע{% else %}No production that week{% endif %}</span>
@@ -38,7 +38,7 @@
 
 {% if rows %}
 <section class="table-card">
-  <div class="table-toolbar"><h2>{% if is_he %}מקטים — {{ selected }}{% else %}SKUs — {{ selected }}{% endif %}</h2></div>
+  <div class="table-toolbar"><h2>{% if is_he %}מקטים{% else %}SKUs{% endif %}{% if selected %} — {{ selected }}{% endif %}</h2></div>
   <div class="table-wrap table-flat"><table class="matrix-table prr-table prr-board">
     <thead>
       <tr>

@@ -1,25 +1,26 @@
 """Planning and production: product trees (BOM), the production and packaging simulators,
 the weekly plan, and the master work simulator.
 
-The simulators show the week-by-week stock picture. The numbers come from
+The simulators show the weekly plan and stock figures. The numbers come from
 ``cosmetics_erp.services``; the views only arrange them for the templates.
 """
 from __future__ import annotations
 
-import csv
 from datetime import date, datetime, timedelta
 
 import pandas as pd
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.http import Http404, HttpResponse
+from django.http import Http404
 from django.shortcuts import redirect
 from django.urls import reverse
 
-from cosmetics_erp.services.bom import PARENT_TYPES, allowed_component_types, to_bom_rows, validate_bom
+from cosmetics_erp.services.bom import (
+    PARENT_TYPES, allowed_component_types, option_label, product_title, to_bom_rows, validate_bom,
+)
 from cosmetics_erp.services.manufacturing import plan_components, post_run
 from cosmetics_erp.services.master_work import simulate_master_work
-from cosmetics_erp.services.where_used import WEEKS, compute_where_used
+from cosmetics_erp.services.where_used import WEEKS
 
 from .arrivals import arrivals_for_week, open_arrivals
 from .page import Page
@@ -46,23 +47,6 @@ def _schedule_frame(conn, item_type: str) -> pd.DataFrame:
         WHERE c.item_type = '{item_type}'
         ORDER BY c.sku
     """, conn)
-
-
-def _bom_frame(conn, parent_type: str, comp_types: tuple[str, ...]) -> pd.DataFrame:
-    placeholders = ",".join("?" * len(comp_types))
-    return pd.read_sql(f"""
-        SELECT b.component_sku, c.name AS comp_name, c.item_type AS comp_type,
-               b.parent_sku, p.name AS parent_name,
-               b.req_qty_units, b.req_weight_grams,
-               c.qty_units AS avail_units, c.weight_grams AS avail_grams,
-               s.W1, s.W2, s.W3, s.W4, s.W5, s.W6, s.W7, s.W8
-        FROM BOM b
-        JOIN Catalog p ON b.parent_sku = p.sku
-        JOIN Catalog c ON b.component_sku = c.sku
-        JOIN WeeklySchedule s ON b.parent_sku = s.parent_sku
-        WHERE p.item_type = ? AND c.item_type IN ({placeholders})
-        ORDER BY CASE WHEN c.item_type = 'BULK' THEN 0 ELSE 1 END, b.component_sku, b.parent_sku
-    """, conn, params=(parent_type, *comp_types))
 
 
 def _schedule_post(page: Page, post, sched: pd.DataFrame, pending_name: str) -> None:
@@ -166,146 +150,6 @@ def _month_groups(periods) -> list[dict]:
         else:
             groups.append({"label": p[1], "span": 1})
     return groups
-
-
-def _where_used(page: Page, sched: pd.DataFrame, bom: pd.DataFrame, parent_unit: str, search: str, child: str, parent: str):
-    """Component table: balances week by week, with the incoming POs in each week."""
-    incoming = page.inventory.get_incoming_map()
-    supplier_of = dict(page.conn.execute("SELECT sku, main_supplier FROM Catalog").fetchall())
-    alt_of: dict[str, list[str]] = {}
-    for sku, alt_sku in page.conn.execute("SELECT sku, alt_sku FROM AltSkus ORDER BY sku, priority").fetchall():
-        alt_of.setdefault(sku, []).append(alt_sku)
-    alt_of = {k: ", ".join(v) for k, v in alt_of.items()}
-    bom_records = bom.to_dict("records")
-    result = compute_where_used(bom_records, incoming)
-    cells = result["cells"]
-    final = result["final"]
-
-    # Filters: child SKU, linked parent, and free text over both.
-    keep = []
-    for idx, r in enumerate(bom_records):
-        if child and r["component_sku"] != child:
-            continue
-        if parent and r["parent_sku"] != parent:
-            continue
-        if search:
-            hay = " ".join(str(r.get(k, "")) for k in ("component_sku", "comp_name", "parent_sku", "parent_name")).casefold()
-            if search.casefold() not in hay:
-                continue
-        keep.append(idx)
-
-    shared_count: dict[str, int] = {}
-    for r in bom_records:
-        shared_count[r["component_sku"]] = shared_count.get(r["component_sku"], 0) + 1
-
-    lines = []
-    seen_child: set[str] = set()
-    comp_used: dict[str, list[float]] = {}
-    comp_is_w: dict[str, bool] = {}
-    for idx in keep:
-        r = bom_records[idx]
-        comp = r["component_sku"]
-        is_w = r["comp_type"] in ("RAW", "BULK")
-        per_unit = float(r["req_weight_grams"] if is_w else r["req_qty_units"])
-        per_unit_text = page.fmt_ratio(per_unit, is_w)
-        first = comp not in seen_child
-        seen_child.add(comp)
-        stock0 = float(r["avail_grams"] if is_w else r["avail_units"])
-        final_cell = final[comp]
-        comp_is_w[comp] = is_w
-        comp_used.setdefault(comp, [0.0] * len(cells[idx]))
-        week_cells = []
-        for w_idx, cell in enumerate(cells[idx]):
-            comp_used[comp][w_idx] += float(cell["used"] or 0.0)
-            week_cells.append({
-                "value": page.fmt(cell["after"], is_w),
-                "is_ok": cell["is_ok"],
-                "parent": r["parent_sku"],
-                "component": comp,
-                "week_title": page.periods[w_idx][2],
-                "planned": int(float(r[WEEK_COLS[w_idx]] or 0)),
-                "before": page.fmt(cell["before"], is_w),
-                "used": page.fmt(cell["used"], is_w),
-                "used_raw": float(cell["used"] or 0.0),
-                "total_used": page.fmt(cell["tot_used_all"], is_w),
-                "after": page.fmt(cell["after"], is_w),
-                "incoming": None if not cell["incoming"] else {
-                    "amount": "+" + page.fmt(cell["incoming"]["amt"], is_w),
-                    "pos": ", ".join(cell["incoming"]["pos"]),
-                },
-                "shared": shared_count[comp] > 1,
-            })
-        source = (
-            page.L("ממחסן בלקים (במשקל)", "From bulks WH") if r["comp_type"] == "BULK"
-            else page.L("ממחסן אריזות (ביח')", "From packaging WH") if r["comp_type"] == "PKG"
-            else page.L("ממחסן חומר גלם", "From raw WH")
-        )
-        lines.append({
-            "span": len([i for i in keep if bom_records[i]["component_sku"] == comp]) if first else 0,
-            "first": first,
-            "component_sku": comp,
-            "component_name": r["comp_name"],
-            "source": source,
-            "shared": shared_count[comp] > 1,
-            "shared_count": shared_count[comp],
-            "parent_sku": r["parent_sku"],
-            "parent_name": r["parent_name"],
-            "per_unit": per_unit_text,
-            "stock": page.fmt(stock0, is_w),
-            "final": page.fmt(final_cell["after"], is_w),
-            "final_ok": final_cell["is_ok"],
-            "weeks": week_cells,
-            "supplier": supplier_of.get(comp) or "",
-            "alt": alt_of.get(comp, ""),
-            "status_label": page.L("מוכן", "Ready") if final_cell["is_ok"] else page.L("חסר", "Short"),
-            "status_css": "pill-closed" if final_cell["is_ok"] else "pill-bad",
-        })
-    # One row per component. Its balance is the balance after every product that uses it;
-    # the open cell lists what each product takes that week.
-    by_comp: dict[str, list[dict]] = {}
-    for line in lines:
-        by_comp.setdefault(line["component_sku"], []).append(line)
-    merged: list[dict] = []
-    arrivals = open_arrivals(page)
-    for comp, members in by_comp.items():
-        is_w = comp_is_w[comp]
-        last = members[-1]
-        weeks_out = []
-        for w_idx, last_cell in enumerate(last["weeks"]):
-            first_cell = members[0]["weeks"][w_idx]
-            used_total = sum(m["weeks"][w_idx]["used_raw"] for m in members)
-            incoming = next((m["weeks"][w_idx]["incoming"] for m in members if m["weeks"][w_idx]["incoming"]), None)
-            weeks_out.append({
-                "value": last_cell["value"],
-                "is_ok": last_cell["is_ok"],
-                "incoming": incoming,
-                "week_title": last_cell["week_title"],
-                "before": first_cell["before"],
-                "after": last_cell["after"],
-                "used_total": page.fmt(used_total, is_w),
-                "breakdown": [{"parent": m["parent_sku"], "used": m["weeks"][w_idx]["used"]} for m in members],
-                "arrivals": arrivals_for_week(page, arrivals.get(comp, []), w_idx),
-            })
-        eight_week_total = sum(m["weeks"][w]["used_raw"] for m in members for w in range(len(last["weeks"])))
-        merged.append({
-            "first": True,
-            "span": 1,
-            "component_sku": comp,
-            "component_name": members[0]["component_name"],
-            "source": members[0]["source"],
-            "parents": [{"sku": m["parent_sku"], "per": m["per_unit"]} for m in members],
-            "products_total": page.fmt(eight_week_total, is_w),
-            "supplier": members[0]["supplier"],
-            "stock": members[0]["stock"],
-            "final": last["final"],
-            "final_ok": last["final_ok"],
-            "status_label": last["status_label"],
-            "status_css": last["status_css"],
-            "alt": members[0]["alt"],
-            "weeks": weeks_out,
-        })
-    lines = merged
-    return {"lines": lines, "parent_unit": parent_unit, "shown": len(keep), "total": len(bom_records)}
 
 
 def _sched_rows_for_display(sched: pd.DataFrame, parent_unit: str):
@@ -480,74 +324,39 @@ def _simulator(request, screen: str, kind: str):
         return _simulator_get(page, request, screen, kind)
 
 
-def _where_used_csv(where_used: dict, screen: str):
-    response = HttpResponse(content_type="text/csv; charset=utf-8")
-    response["Content-Disposition"] = f'attachment; filename="{screen}-components.csv"'
-    writer = csv.writer(response)
-    writer.writerow(["Component", "Parent", "Supplier", "Per 1", "Stock", "Cum. balance", "Status"])
-    for line in where_used["lines"]:
-        writer.writerow([line["component_sku"], ", ".join(p["sku"] for p in line["parents"]), line["supplier"],
-                         "; ".join(f'{p["sku"]} {p["per"]}' for p in line["parents"]),
-                         line["stock"], line["final"], line["status_label"]])
-    return response
-
-
 def _simulator_get(page: Page, request, screen: str, kind: str):
     L = page.L
     if kind == "production":
-        parent_type, comp_types = "BULK", ("RAW",)
+        parent_type = "BULK"
         parent_unit = "ק\"ג בלק" if page.is_he else "kg Bulk"
         title = L("1. סימולטור קו ייצור", "1. Production line simulator")
         subtitle = L(
-            "קבע כמה ק\"ג בלק את/ה מתכנן/ת לייצר ולמתי – המערכת בודקת את מחסן חומרי הגלם (RAW) ומראה מתי יהיה חוסר.",
-            "Set how many kg of bulk to make and when – the system checks the raw material warehouse (RAW) and shows when shortages occur.",
+            "קבע כמה ק\"ג בלק את/ה מתכנן/ת לייצר ולמתי. חוסרים בחומרי גלם מוצגים במסך PRR.",
+            "Set how many kg of bulk to make and when. Raw material shortages are shown on the PRR screen.",
         )
     else:
-        parent_type, comp_types = "FG", ("BULK", "PKG")
+        parent_type = "FG"
         parent_unit = page.u_label
         title = L("2. סימולטור אריזה", "2. Packaging simulator")
         subtitle = L(
-            "קבע כמה יחידות מוצר סופי לארוז ולמתי – המערכת בודקת במקביל את מחסן הבלקים (BULK) ואת מחסן האריזות (PKG).",
-            "Set how many finished units to pack and when – the system checks the bulk (BULK) and packaging (PKG) warehouses together.",
+            "קבע כמה יחידות מוצר סופי לארוז ולמתי. חוסרים בבלקים ובאריזות מוצגים במסך PRR.",
+            "Set how many finished units to pack and when. Bulk and packaging shortages are shown on the PRR screen.",
         )
     catalog_parents = pd.read_sql("SELECT sku FROM Catalog WHERE item_type = ?", page.conn, params=(parent_type,))
     _ensure_schedule_rows(page.conn, list(catalog_parents["sku"]))
     sched = _schedule_frame(page.conn, parent_type)
-    bom = _bom_frame(page.conn, parent_type, comp_types)
-
-    view = request.GET.get("view", "all")
-    if kind == "packaging":
-        if view == "bulk":
-            bom = bom[bom["comp_type"] == "BULK"]
-        elif view == "pkg":
-            bom = bom[bom["comp_type"] == "PKG"]
-    child = request.GET.get("child", "")
-    parent = request.GET.get("parent", "")
-    search = request.GET.get("q", "").strip()
-
-    sched_for_planner = sched.copy()
     schedule_review = page.pending(f"{PENDING_SCHEDULE}_{screen}")
-    wu = _where_used(page, sched, bom, page.u_label if kind == "packaging" else parent_unit, search, child, parent)
-    if request.GET.get("export") == "csv":
-        return _where_used_csv(wu, screen)
     return page.render(
         "erp/simulator.html",
         title=title,
         subtitle=subtitle,
         screen_key=screen,
         kind=kind,
-        planner=_planner_context(page, sched_for_planner, parent_unit),
+        planner=_planner_context(page, sched, parent_unit),
         weekly_table=_weekly_table(sched, parent_unit),
         schedule_review=_review_rows(schedule_review),
-        where_used=wu,
-        month_groups=_month_groups(page.periods),
         weeks=[{"code": p[0], "month": p[1], "label": p[2]} for p in page.periods],
-        filter_children=[{"sku": s, "label": f"{s} - {n}"} for s, n in bom.drop_duplicates("component_sku")[["component_sku", "comp_name"]].values],
-        filter_parents=[{"sku": s, "label": f"{s} - {n}"} for s, n in sched[["sku", "parent_name"]].drop_duplicates().values],
-        view=view,
-        child=child,
-        parent=parent,
-        q=search,
+        month_groups=_month_groups(page.periods),
         runs=_run_context(page, kind),
         parent_unit=parent_unit,
         undo_info=page.last_backup("schedule"),
@@ -638,6 +447,7 @@ def master_work(request):
         return page.render(
             "erp/master_work.html",
             title=L("3. סימולטור עבודה מסכם", "3. Master work simulator"),
+            month_groups=_month_groups(page.periods),
             subtitle=L(
                 "לכל מק\"ט אב מוצג כמה יחידות מתוכנן לייצר בכל שבוע, כמה אפשר להכין בפועל, ומתי יווצר חוסר. לחץ על תא שבועי כדי לראות מה חסר.",
                 "For each parent SKU: planned units per week, how many can actually be made, and when shortages occur. Open a weekly cell to see what is missing.",
@@ -682,28 +492,56 @@ def bom(request):
                            request.GET.get("new_type", "BULK"), None)
 
 
+def _pack_options(page: Page, bulk_sku: str) -> list[tuple]:
+    """The finished products packed from one bulk: (sku, name, stock units, grams of bulk per unit), by size."""
+    return page.conn.execute(
+        "SELECT c.sku, c.name, c.qty_units, b.req_weight_grams FROM BOM b JOIN Catalog c ON c.sku = b.parent_sku "
+        "WHERE b.component_sku = ? AND c.item_type = 'FG' ORDER BY b.req_weight_grams, c.sku",
+        (bulk_sku,),
+    ).fetchall()
+
+
+def _only_bulk(page: Page, fg_sku: str) -> str | None:
+    """The bulk a finished product is packed from, when there is exactly one."""
+    bulks = page.conn.execute(
+        "SELECT b.component_sku FROM BOM b JOIN Catalog c ON c.sku = b.component_sku "
+        "WHERE b.parent_sku = ? AND c.item_type = 'BULK'", (fg_sku,),
+    ).fetchall()
+    return bulks[0][0] if len(bulks) == 1 else None
+
+
 def _bom_list(page: Page):
-    """Every parent product (BULK and FG) with its stock and tree size. Each row opens its tree page."""
+    """One row per product (its bulk) with the packaging options. Finished products that use no bulk
+    are listed apart, so that every tree stays reachable."""
     L = page.L
-    catalog = pd.read_sql("SELECT sku, name, item_type, qty_units, weight_grams FROM Catalog", page.conn)
+    catalog = pd.read_sql("SELECT sku, name, item_type, qty_units, weight_grams FROM Catalog ORDER BY sku", page.conn)
     counts = dict(page.conn.execute("SELECT parent_sku, COUNT(*) FROM BOM GROUP BY parent_sku").fetchall())
-    parents = catalog[catalog["item_type"].isin(PARENT_TYPES)].sort_values(["item_type", "sku"])
-    rows = []
-    for r in parents.itertuples():
-        is_w = r.item_type == "BULK"
-        stock = float((r.weight_grams if is_w else r.qty_units) or 0)
-        rows.append({
-            "sku": r.sku, "name": r.name or "", "type": r.item_type,
-            "stock": page.fmt(stock, is_w),
-            "components": int(counts.get(r.sku, 0)),
-            "url": reverse("bom_tree", args=[r.sku]),
+    products, packed = [], set()
+    for r in catalog[catalog["item_type"] == "BULK"].itertuples():
+        title = product_title(r.name or "")
+        url = reverse("bom_tree", args=[r.sku])
+        options = []
+        for sku, name, units, _ in _pack_options(page, r.sku):
+            packed.add(sku)
+            options.append({
+                "sku": sku, "name": name or "", "label": option_label(name or "", title),
+                "stock": page.fmt(float(units or 0), False), "url": f"{url}#opt-{sku}",
+            })
+        products.append({
+            "sku": r.sku, "name": title, "stock": page.fmt(float(r.weight_grams or 0), True),
+            "components": int(counts.get(r.sku, 0)), "options": options, "url": url,
         })
+    loose = [{
+        "sku": r.sku, "name": r.name or "", "stock": page.fmt(float(r.qty_units or 0), False),
+        "components": int(counts.get(r.sku, 0)), "url": reverse("bom_tree", args=[r.sku]),
+    } for r in catalog[catalog["item_type"] == "FG"].itertuples() if r.sku not in packed]
     return page.render(
         "erp/bom_list.html",
         title=L("עצי מוצר (BOM)", "Product trees (BOM)"),
-        subtitle=L("כל מוצרי האב. לחץ על \"פתח\" כדי לראות את המלאי והיחס של כל רכיב לאב.",
-                   "All parent products. Click Open to see each component's stock and its ratio to the parent."),
-        rows=rows,
+        subtitle=L("עץ אחד לכל מוצר: הבלק שלו ואפשרויות האריזה. לחץ/י על \"פתח\" לפירוט.",
+                   "One tree per product: its bulk and its packaging options. Click Open for the details."),
+        products=products,
+        loose=loose,
     )
 
 
@@ -742,9 +580,58 @@ def _tree_rows(page: Page, parent_sku: str, parent_type: str, depth: int, seen: 
     return rows
 
 
+def _product_tree(page: Page, bulk) -> object:
+    """A product as one tree: the bulk with its raw materials, and every packaging option."""
+    L = page.L
+    sku = bulk.name
+    title = product_title(bulk["name"] or "")
+    stock = float(bulk["weight_grams"] or 0)
+    materials = _tree_rows(page, sku, "BULK", 1, frozenset({sku}))
+    values = [r["covers_value"] for r in materials if r["covers_value"] is not None]
+    kg, units_word = L("ק\"ג", "kg"), L("יח'", "units")
+    can_produce = f"{min(values):,.1f} {kg}" if values else "—"
+    bulk_node = {
+        "sku": sku, "name": bulk["name"] or "", "type": "BULK", "ratio": "—", "stock": page.fmt(stock, True),
+        "covers": L("ייצור של עד ", "Produce up to ") + can_produce if values else "—", "children": materials,
+    }
+    options = []
+    for option_sku, name, units, grams in _pack_options(page, sku):
+        lines = _tree_rows(page, option_sku, "FG", 0, frozenset({option_sku}))
+        limits = [r["covers_value"] for r in lines if r["covers_value"] is not None]
+        options.append({
+            "sku": option_sku, "name": option_label(name or "", title), "full_name": name or "", "type": "FG",
+            "ratio": page.fmt_ratio(float(grams or 0), True) + L(" בלק ליחידה", " bulk per unit"),
+            "stock": page.fmt(float(units or 0), False),
+            "covers": f"{min(limits):,.1f} {units_word}" if limits else "—",
+            "children": [r for r in lines if r["sku"] != sku],
+            "edit_url": reverse("bom") + f"?mode=existing&parent={option_sku}&product={sku}",
+        })
+    return page.render(
+        "erp/bom_tree.html",
+        product=True,
+        title=title,
+        subtitle=L("מוצר אחד, שני ענפים: הבלק עם חומרי הגלם שלו, ואפשרויות האריזה.",
+                   "One product, two branches: the bulk with its raw materials, and the packaging options."),
+        parent_sku=sku,
+        parent_name=title,
+        parent_stock=page.fmt(stock, True),
+        components_count=len(materials),
+        options_count=len(options),
+        bottleneck=can_produce,
+        branches=[
+            {"label": L("בלק", "Bulk"), "rows": [bulk_node], "count": 1},
+            {"label": L("אפשרויות אריזה", "Packaging options"), "rows": options, "count": len(options),
+             "empty": L("עדיין אין אפשרויות אריזה למוצר הזה.", "This product has no packaging options yet.")},
+        ],
+        edit_url=reverse("bom") + f"?mode=existing&parent={sku}&product={sku}",
+        add_option_url=reverse("bom") + f"?mode=new&new_type=FG&product={sku}",
+    )
+
+
 @login_required
 def bom_tree(request, sku: str):
-    """One parent product: its components, with each bulk opening to its raw materials."""
+    """A product's tree. A packaging option opens inside the tree of its product; a finished product
+    that is not packed from exactly one bulk has a tree of its own."""
     with Page(request, "bom") as page:
         L = page.L
         catalog = pd.read_sql("SELECT sku, name, item_type, qty_units, weight_grams FROM Catalog", page.conn).set_index("sku")
@@ -752,6 +639,11 @@ def bom_tree(request, sku: str):
             raise Http404("not a parent product")
         parent = catalog.loc[sku]
         ptype = parent["item_type"]
+        if ptype == "BULK":
+            return _product_tree(page, parent)
+        bulk_sku = _only_bulk(page, sku)
+        if bulk_sku:
+            return redirect(reverse("bom_tree", args=[bulk_sku]) + f"#opt-{sku}")
         parent_unit = L("ק\"ג", "kg") if ptype == "BULK" else L("יח'", "units")
         rows = _tree_rows(page, sku, ptype, 0, frozenset({sku}))
         values = [r["covers_value"] for r in rows if r["covers_value"] is not None]
@@ -761,7 +653,7 @@ def bom_tree(request, sku: str):
             {"label": L("אריזה", "Packaging"), "rows": [r for r in rows if r["type"] == "PKG"]},
             {"label": L("חומר", "Material"), "rows": [r for r in rows if r["type"] != "PKG"]},
         ]
-        branches = [b for b in branches if b["rows"]]
+        branches = [{**b, "count": len(b["rows"])} for b in branches if b["rows"]]
         return page.render(
             "erp/bom_tree.html",
             branches=branches,
@@ -832,6 +724,10 @@ def _bom_save(page: Page, request):
     )
     page.conn.commit()
     page.flash(L(f"עץ המוצר {parent_sku} נשמר ({len(rows)} רכיבים).", f"Saved the tree for {parent_sku} ({len(rows)} components)."))
+    product = post.get("product", "")
+    if product and types.get(product) == "BULK":
+        anchor = f"#opt-{parent_sku}" if parent_sku != product else ""
+        return redirect(reverse("bom_tree", args=[product]) + anchor)
     return redirect(f"/bom/?mode=existing&parent={parent_sku}")
 
 
@@ -846,7 +742,6 @@ def _bom_render(page: Page, request, mode: str, parent_sku: str, new_sku: str, n
         parent_sku = new_sku.strip()
         parent_name = new_name.strip()
         parent_type = new_type if new_type in PARENT_TYPES else "BULK"
-        current = []
     else:
         if parent_sku not in set(parents["sku"]) and not parents.empty:
             parent_sku = parents["sku"].iloc[0]
@@ -863,6 +758,17 @@ def _bom_render(page: Page, request, mode: str, parent_sku: str, new_sku: str, n
                 ).fetchall()
             ] if parent_sku else []
 
+    product = (request.POST if request.method == "POST" else request.GET).get("product", "")
+    if types.get(product) != "BULK":
+        product = ""
+    product_name = product_title(names.get(product, "")) if product else ""
+    if mode == "new":
+        # A new packaging option starts with its product's bulk already in the first row.
+        current = posted_rows if posted_rows is not None else []
+        if posted_rows is None and product and parent_type == "FG":
+            current = [{"component_sku": product, "quantity": None}]
+            new_name = new_name or f"{product_name} "
+
     allowed = allowed_component_types(parent_type)
     options = [{"sku": r.sku, "label": f"{r.sku} - {r.name}"} for r in catalog[catalog["item_type"].isin(allowed)].itertuples()]
     rows = current + [{"component_sku": "", "quantity": None} for _ in range(BOM_NEW_ROWS)]
@@ -874,7 +780,9 @@ def _bom_render(page: Page, request, mode: str, parent_sku: str, new_sku: str, n
     pkg_count = sum(1 for r in rows if r.get("comp_type") == "PKG")
     return page.render(
         "erp/bom.html",
-        title=L("עצי מוצר (BOM)", "Product trees (BOM)"),
+        title=(L("אפשרות אריזה חדשה", "New packaging option") + f" — {product_name}"
+               if product and mode == "new" else L("עצי מוצר (BOM)", "Product trees (BOM)")),
+        product=product,
         subtitle=L(
             "הוספה ועריכה של עצי מוצר. בלק (BULK) מורכב מחומרי גלם (RAW) לכל ק\"ג. מוצר סופי (FG) מורכב מבלקים (BULK) ומאריזות (PKG) ליחידה.",
             "Add or edit product trees. A bulk (BULK) is made from raw materials (RAW) per kg. A finished product (FG) is made from bulks (BULK) and packaging (PKG) per unit.",

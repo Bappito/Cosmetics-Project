@@ -3,11 +3,11 @@
 {% block title %}{{ title }}{% endblock %}
 
 {% block content %}
-{% include "erp/_planning_tabs.html" %}
 <div class="page-header">
   <h1>{{ title }}</h1>
   <p class="muted">{{ subtitle }}</p>
 </div>
+{% include "erp/_planning_tabs.html" %}
 
 <section class="block card">
   <h2>{% if is_he %}תכנון ייצור: קבע כמה לייצר ובאיזה שבוע{% else %}Production planner: set the quantity and target week{% endif %}</h2>
@@ -29,10 +29,10 @@
     <span class="legend-ok">{% if is_he %}ירוק = ניתן להכין את כל הכמות המתוכננת לשבוע זה{% else %}Green = all planned units can be made{% endif %}</span>
     <span class="legend-short">{% if is_he %}אדום = חוסר בשבוע זה (פתח/י את התא לפירוט){% else %}Red = shortage in the week (open the cell for details){% endif %}</span>
   </p>
-  <div class="table-wrap"><table class="matrix-table">
+  <div class="table-wrap"><table class="matrix-table week-board">
     <thead>
       <tr><th rowspan="2">{% if is_he %}מק"ט אב ושם מוצר{% else %}Parent SKU & name{% endif %}</th>
-        <th colspan="4">{{ periods.0.1 }}</th><th colspan="4">{{ periods.4.1 }}</th>
+        {% for g in month_groups %}<th colspan="{{ g.span }}" class="month-head">{{ g.label }}</th>{% endfor %}
         <th rowspan="2">{% if is_he %}סה"כ תקופתי (אפשרי מול מתוכנן){% else %}Total makeable vs planned{% endif %}</th></tr>
       <tr>{% for w in weeks %}<th>{{ w.label }}</th>{% endfor %}</tr>
     </thead>
@@ -41,10 +41,10 @@
       <tr>
         <td class="parent-col">{{ r.label }}</td>
         {% for c in r.weeks %}
-        <td class="{% if c.is_ok %}stock-ok{% else %}stock-short{% endif %}">
+        <td class="week-cell {% if c.is_ok %}stock-ok{% else %}stock-short{% endif %}">
           <details class="cell-details">
             <summary>
-              <span class="cell-main">{% if is_he %}אפשרי{% else %}Can make{% endif %}: {{ c.makeable }} / {{ c.planned }} {{ u_label }}</span>
+              <span class="cell-main"><span class="cell-label">{% if is_he %}אפשרי{% else %}Can make{% endif %}:</span> <span class="cell-qty">{{ c.makeable }} / {{ c.planned }} {{ u_label }}</span></span>
               {% if c.is_ok %}<span class="cell-sub">{% if is_he %}מתוכנן{% else %}Planned{% endif %}: {{ c.planned }} {{ u_label }}</span>
               {% else %}<span class="cell-sub short">{% if is_he %}חסר{% else %}Short{% endif %}: -{{ c.missing }} {{ u_label }}</span>{% endif %}
             </summary>

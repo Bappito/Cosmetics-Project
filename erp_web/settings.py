@@ -13,6 +13,13 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-change-me")
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
 ALLOWED_HOSTS = [h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h.strip()]
 CSRF_TRUSTED_ORIGINS = [h.strip() for h in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",") if h.strip()]
+# GitHub Codespaces opens the app through its own HTTPS address and sets these variables itself.
+# The forwarded request may name either that address or localhost, so both are trusted there.
+if os.environ.get("CODESPACES") == "true":
+    _domain = os.environ.get("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "app.github.dev")
+    _host = f"{os.environ.get('CODESPACE_NAME', '')}-8000.{_domain}"
+    ALLOWED_HOSTS += [_host, "localhost", "127.0.0.1"]
+    CSRF_TRUSTED_ORIGINS += [f"https://{_host}", "https://localhost:8000", "http://localhost:8000"]
 # Behind the hosting proxy (HTTPS). Only when debug is off.
 if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
@@ -53,6 +60,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "erp.context.language",
+                "erp.context.look",
             ],
         },
     },
@@ -91,3 +99,7 @@ LOGOUT_REDIRECT_URL = "login"
 
 # The business SQLite file. Defaults to the repository root.
 ERP_DB_PATH = os.environ.get("ERP_DB_PATH", str(BASE_DIR / "cosmetics_3sim_erp.db"))
+
+# How the app looks: "rose" (the standard: Rubik, pink accent, menu across the top), "teal" (Heebo,
+# teal side menu) or "" (the earlier IBM style). The ERP_LOOK environment variable overrides it.
+ERP_LOOK = os.environ.get("ERP_LOOK", "rose")

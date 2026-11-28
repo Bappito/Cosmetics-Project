@@ -1,17 +1,25 @@
 {% load static erp_icons %}<!doctype html>
-<html lang="{{ lang }}" dir="{{ dir }}" data-theme="{{ theme|default:'' }}">
+<html lang="{{ lang }}" dir="{{ dir }}" data-theme="{{ theme|default:'' }}"{% if look %} data-look="{{ look }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{% endblock %} · {{ ui.app_name }}</title>
-  <link rel="stylesheet" href="{% static 'erp/app.css' %}">
+  <!-- Raise v when the stylesheet changes, so browsers do not keep showing the old one. -->
+  <link rel="stylesheet" href="{% static 'erp/app.css' %}?v=9">
+  {% if look %}
+  <link rel="stylesheet" href="{% static 'erp/looks/fonts-'|add:look|add:'.css' %}?v=4">
+  <link rel="stylesheet" href="{% static 'erp/looks/'|add:look|add:'.css' %}?v=4">
+  {% endif %}
   <script src="{% static 'erp/tables.js' %}" defer></script>
   <script src="{% static 'erp/cell-popover.js' %}" defer></script>
 </head>
-<body>
+<body data-excel-url="{% url 'table_excel' %}" data-csrf="{{ csrf_token }}">
 <div class="app{% if user.is_authenticated and nav %} with-nav{% endif %}" id="app">
 
 {% if user.is_authenticated and nav %}
+{% if look == "rose" %}
+{% include "erp/_topnav.html" %}
+{% else %}
 <aside class="sidebar" aria-label="{% if lang == 'he' %}ניווט{% else %}Navigation{% endif %}">
   <div class="brand-row">
     <div class="brand-mark">{{ "box"|icon }}</div>
@@ -39,44 +47,10 @@
   </nav>
 
   <div class="sidebar-foot">
-    {% if perms.erp.edit_dashboard %}
-    <a href="{% url 'menu_order' %}" class="nav-item">
-      <span class="nav-icon">{{ "reorder"|icon }}</span>
-      <span class="nav-label">{% if lang == 'he' %}סדר התפריט{% else %}Menu order{% endif %}</span>
-    </a>
-    {% endif %}
-    <div class="settings-row">
-      <form method="post" action="{% url 'set_language' other_lang %}">
-        {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <button type="submit" class="pill-btn" title="{{ ui.lang_switch }}">{{ "globe"|icon }}<span class="nav-label">{% if lang == 'he' %}English{% else %}עברית{% endif %}</span></button>
-      </form>
-      <form method="post" action="{% url 'set_unit' next_unit %}">
-        {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <button type="submit" class="pill-btn" title="{{ ui.unit_label }}">{% if unit == 'kg' %}{% if lang == 'he' %}ק"ג{% else %}kg{% endif %}{% else %}{% if lang == 'he' %}גרם{% else %}g{% endif %}{% endif %}</button>
-      </form>
-      <form method="post" action="{% url 'set_theme' next_theme %}">
-        {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <button type="submit" class="pill-btn icon-only" title="{% if theme == 'dark' %}{% if lang == 'he' %}מצב בהיר{% else %}Light mode{% endif %}{% else %}{% if lang == 'he' %}מצב כהה{% else %}Dark mode{% endif %}{% endif %}">
-          {% if theme == 'dark' %}{{ "sun"|icon }}{% else %}{{ "moon"|icon }}{% endif %}
-        </button>
-      </form>
-    </div>
-
-    <div class="user-row">
-      <div class="user-card" title="{{ user.get_username }}">
-        <div class="avatar">{{ user.get_username|first|upper }}</div>
-        <div class="user-meta">
-          <strong>{{ user.get_username }}</strong>
-          <small>{% if user.is_superuser %}{% if lang == 'he' %}מנהל{% else %}Admin{% endif %}{% else %}{% if lang == 'he' %}משתמש{% else %}User{% endif %}{% endif %}</small>
-        </div>
-      </div>
-      <form method="post" action="{% url 'logout' %}">
-        {% csrf_token %}
-        <button type="submit" class="logout-btn" title="{{ ui.logout }}" aria-label="{{ ui.logout }}">{{ "logout"|icon }}<span class="nav-label">{{ ui.logout }}</span></button>
-      </form>
-    </div>
+    {% include "erp/_nav_foot.html" %}
   </div>
 </aside>
+{% endif %}
 {% endif %}
 
 <main class="content">

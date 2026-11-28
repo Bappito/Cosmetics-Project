@@ -18,3 +18,5 @@ staticfiles/
 
 # Backup folders made by run_site.bat and before data changes
 backup_*/
+# Playwright CLI output (may contain credentials)
+.playwright-cli/

@@ -1,9 +1,17 @@
 {% extends "erp/base.html" %}
+{% load erp_icons %}
 
 {% block title %}{{ ui.login_title }}{% endblock %}
 
 {% block content %}
 <div class="login-card">
+  <div class="login-brand">
+    <div class="brand-mark">{{ "box"|icon }}</div>
+    <div class="brand-text">
+      <strong>{% if lang == 'he' %}מערכת ניהול ייצור{% else %}Production ERP{% endif %}</strong>
+      <small>{% if lang == 'he' %}ניהול תכנון וייצור{% else %}Planning & production{% endif %}</small>
+    </div>
+  </div>
   <h1>{{ ui.login_title }}</h1>
   <p class="muted">{{ ui.login_hint }}</p>
 

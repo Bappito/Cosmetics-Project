@@ -1,0 +1,38 @@
+{% load erp_icons %}
+{% if perms.erp.edit_dashboard %}
+<a href="{% url 'menu_order' %}" class="nav-item" title="{% if lang == 'he' %}סדר התפריט{% else %}Menu order{% endif %}"
+   aria-label="{% if lang == 'he' %}סדר התפריט{% else %}Menu order{% endif %}">
+  <span class="nav-icon">{{ "reorder"|icon }}</span>
+  <span class="nav-label">{% if lang == 'he' %}סדר התפריט{% else %}Menu order{% endif %}</span>
+</a>
+{% endif %}
+<div class="settings-row">
+  <form method="post" action="{% url 'set_language' other_lang %}">
+    {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <button type="submit" class="pill-btn" title="{{ ui.lang_switch }}">{{ "globe"|icon }}<span class="nav-label">{% if lang == 'he' %}English{% else %}עברית{% endif %}</span></button>
+  </form>
+  <form method="post" action="{% url 'set_unit' next_unit %}">
+    {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <button type="submit" class="pill-btn" title="{{ ui.unit_label }}">{% if unit == 'kg' %}{% if lang == 'he' %}ק"ג{% else %}kg{% endif %}{% else %}{% if lang == 'he' %}גרם{% else %}g{% endif %}{% endif %}</button>
+  </form>
+  <form method="post" action="{% url 'set_theme' next_theme %}">
+    {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <button type="submit" class="pill-btn icon-only" title="{% if theme == 'dark' %}{% if lang == 'he' %}מצב בהיר{% else %}Light mode{% endif %}{% else %}{% if lang == 'he' %}מצב כהה{% else %}Dark mode{% endif %}{% endif %}">
+      {% if theme == 'dark' %}{{ "sun"|icon }}{% else %}{{ "moon"|icon }}{% endif %}
+    </button>
+  </form>
+</div>
+
+<div class="user-row">
+  <div class="user-card" title="{{ user.get_username }}">
+    <div class="avatar">{{ user.get_username|first|upper }}</div>
+    <div class="user-meta">
+      <strong>{{ user.get_username }}</strong>
+      <small>{% if user.is_superuser %}{% if lang == 'he' %}מנהל{% else %}Admin{% endif %}{% else %}{% if lang == 'he' %}משתמש{% else %}User{% endif %}{% endif %}</small>
+    </div>
+  </div>
+  <form method="post" action="{% url 'logout' %}">
+    {% csrf_token %}
+    <button type="submit" class="logout-btn" title="{{ ui.logout }}" aria-label="{{ ui.logout }}">{{ "logout"|icon }}<span class="nav-label">{{ ui.logout }}</span></button>
+  </form>
+</div>

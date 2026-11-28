@@ -9,28 +9,62 @@
     <p class="muted">{{ subtitle }}</p>
   </div>
   <div class="page-actions">
-    <a href="{% url 'bom' %}?mode=new" class="btn-primary">{% if is_he %}עץ מוצר חדש{% else %}New product tree{% endif %}</a>
+    <a href="{% url 'bom' %}?mode=new" class="btn-primary">{% if is_he %}מוצר חדש{% else %}New product{% endif %}</a>
   </div>
 </div>
 
 <section class="block">
-  <h2>{% if is_he %}מוצרי אב{% else %}Parent products{% endif %}</h2>
-  {% if rows %}
+  <h2>{% if is_he %}מוצרים{% else %}Products{% endif %}</h2>
+  {% if products %}
+  <div class="table-wrap"><table>
+    <thead><tr>
+      <th>{% if is_he %}מק"ט בלק{% else %}Bulk SKU{% endif %}</th>
+      <th>{% if is_he %}מוצר{% else %}Product{% endif %}</th>
+      <th>{% if is_he %}מלאי בלק{% else %}Bulk stock{% endif %}</th>
+      <th>{% if is_he %}חומרי גלם{% else %}Raw materials{% endif %}</th>
+      <th>{% if is_he %}אפשרויות אריזה (מלאי){% else %}Packaging options (stock){% endif %}</th>
+      <th>{% if is_he %}פעולה{% else %}Action{% endif %}</th>
+    </tr></thead>
+    <tbody>
+    {% for r in products %}
+      <tr>
+        <td><span class="code">{{ r.sku }}</span></td>
+        <td>{{ r.name }}</td>
+        <td class="num">{{ r.stock|safe }}</td>
+        <td class="num">{{ r.components }}</td>
+        <td>
+          {% for o in r.options %}
+          <a class="pack-option" href="{{ o.url }}" title="{{ o.sku }} · {{ o.name }}">{{ o.label }} <span>{{ o.stock|safe }}</span></a>
+          {% empty %}
+          <span class="muted">{% if is_he %}אין עדיין{% else %}None yet{% endif %}</span>
+          {% endfor %}
+        </td>
+        <td><a class="open-btn" href="{{ r.url }}">{% if is_he %}פתח{% else %}Open{% endif %}</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p class="muted">{% if is_he %}אין מוצרים בקטלוג.{% else %}No products in the catalog.{% endif %}</p>
+  {% endif %}
+</section>
+
+{% if loose %}
+<section class="block">
+  <h2>{% if is_he %}מוצרים סופיים בלי בלק{% else %}Finished products without a bulk{% endif %}</h2>
   <div class="table-wrap"><table>
     <thead><tr>
       <th>{% if is_he %}מק"ט{% else %}SKU{% endif %}</th>
       <th>{% if is_he %}שם מוצר{% else %}Name{% endif %}</th>
-      <th>{% if is_he %}סוג{% else %}Type{% endif %}</th>
       <th>{% if is_he %}מלאי נוכחי{% else %}Stock on hand{% endif %}</th>
       <th>{% if is_he %}רכיבים בעץ{% else %}Components{% endif %}</th>
       <th>{% if is_he %}פעולה{% else %}Action{% endif %}</th>
     </tr></thead>
     <tbody>
-    {% for r in rows %}
+    {% for r in loose %}
       <tr>
         <td><span class="code">{{ r.sku }}</span></td>
         <td>{{ r.name }}</td>
-        <td><span class="type-badge type-{{ r.type|lower }}">{{ r.type }}</span></td>
         <td class="num">{{ r.stock|safe }}</td>
         <td class="num">{{ r.components }}</td>
         <td><a class="open-btn" href="{{ r.url }}">{% if is_he %}פתח{% else %}Open{% endif %}</a></td>
@@ -38,8 +72,6 @@
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}
-  <p class="muted">{% if is_he %}אין מוצרי אב בקטלוג.{% else %}No parent products in the catalog.{% endif %}</p>
-  {% endif %}
 </section>
+{% endif %}
 {% endblock %}
