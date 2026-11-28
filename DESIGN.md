@@ -1,7 +1,7 @@
 # Design system: Cosmetics ERP
 
 The look follows IBM's Carbon style as analysed in
-[`design-references/awesome-design-md/design-md/ibm/DESIGN.md`](./design-references/awesome-design-md/design-md/ibm/DESIGN.md),
+the IBM `DESIGN.md` of the awesome-design-md collection (github.com/voltagent/awesome-design-md),
 adapted for a dense Hebrew and English business app. It borrows the style only: no IBM logo, name or
 imagery appears in the app. Where this file and the analysis differ, this file wins.
 
