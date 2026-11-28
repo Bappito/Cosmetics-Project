@@ -9,7 +9,7 @@ import pandas as pd
 
 SCOPES = {
     "stock": ["Catalog", "Batches", "BatchConsumption", "StockMovements", "PurchaseOrders", "BOM"],
-    "schedule": ["WeeklySchedule"],
+    "schedule": ["PlanWeeks"],
 }
 MAX_BACKUPS_PER_SCOPE = 20
 

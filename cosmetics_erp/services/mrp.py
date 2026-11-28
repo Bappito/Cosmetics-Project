@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Material requirements planning (MRP) for the eight-week schedule.
+"""Material requirements planning (MRP) for the weekly production plan.
 
 Flow of material:
     FG (finished, per unit) -> consumes BULK (grams) and PKG (units)
@@ -17,9 +17,9 @@ from datetime import date, timedelta
 
 import pandas as pd
 
+from ..config.constants import week_of_year
 from .excel import workbook_bytes
-
-WEEKS = [f"W{i}" for i in range(1, 9)]
+from .planning import WEEKS
 WEIGHT_TYPES = ("RAW", "BULK")
 BUYABLE_TYPES = ("RAW", "PKG")
 
@@ -28,7 +28,7 @@ def _planned(schedule: pd.DataFrame, sku: str) -> list[float]:
     row = schedule[schedule["parent_sku"] == sku]
     if row.empty:
         return [0.0] * len(WEEKS)
-    return [float(row.iloc[0][w] or 0.0) for w in WEEKS]
+    return [float(row.iloc[0].get(w, 0.0) or 0.0) for w in WEEKS]
 
 
 def mrp_suggestions(
@@ -41,8 +41,8 @@ def mrp_suggestions(
 
     catalog needs: sku, name, item_type, qty_units, weight_grams, min_order_qty, main_supplier
     bom needs: parent_sku, component_sku, req_qty_units, req_weight_grams
-    schedule needs: parent_sku, W1..W8 (planned quantities)
-    open_pos needs: sku, qty_base, week (W1..W8 or None)
+    schedule needs: parent_sku, W1..Wn (planned quantities; a missing week means none)
+    open_pos needs: sku, qty_base, week (W1..Wn or None)
     """
     info = catalog.set_index("sku")
     types = info["item_type"].to_dict()
@@ -129,8 +129,10 @@ def week_starts(plan_start: date) -> pd.DataFrame:
     rows = []
     for i, label in enumerate(WEEKS):
         start = plan_start + timedelta(days=7 * i)
+        year, number = week_of_year(start)
         rows.append({
             "need_week": label,
+            "week_name": f"{number}/{year}",
             "week_start": start,
             "week_end": start + timedelta(days=6),
             "month": start.strftime("%Y-%m"),
@@ -159,7 +161,7 @@ def weekly_export(suggestions: pd.DataFrame, plan_start: date, headers: list[str
         headers[0]: detail["sku"],
         headers[1]: detail["name"],
         headers[2]: detail["item_type"],
-        headers[3]: detail["need_week"],
+        headers[3]: detail["week_name"],
         headers[4]: detail["week_start"].map(lambda d: d.strftime("%d/%m/%Y")),
         headers[5]: detail["week_end"].map(lambda d: d.strftime("%d/%m/%Y")),
         headers[6]: detail["month"],

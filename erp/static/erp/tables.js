@@ -280,3 +280,38 @@
     init();
   }
 })();
+
+// A wrapping field holds one value: it grows with the text, but takes no line breaks.
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Enter' && e.target.classList.contains('wrap-field')) e.preventDefault();
+});
+
+// A one-week step loads the page again: stay at the same place in the page and in the table.
+(function () {
+  var KEY = 'week-step';
+
+  document.addEventListener('click', function (e) {
+    var arrow = e.target.closest && e.target.closest('.week-arrow');
+    if (!arrow) return;
+    var wrap = arrow.closest('.table-wrap');
+    try {
+      sessionStorage.setItem(KEY, JSON.stringify({
+        path: location.pathname, page: window.scrollY, table: wrap ? wrap.scrollTop : 0,
+        arrow: arrow.classList.contains('is-next') ? 'is-next' : 'is-prev'
+      }));
+    } catch (err) { /* storage can be off (private mode): the page then opens at the top */ }
+  });
+
+  var saved = null;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(KEY));
+    sessionStorage.removeItem(KEY);
+  } catch (err) { /* nothing to restore */ }
+  if (!saved || saved.path !== location.pathname) return;
+  var arrow = document.querySelector('.week-arrow.' + saved.arrow) || document.querySelector('.week-arrow');
+  if (!arrow) return;
+  var wrap = arrow.closest('.table-wrap');
+  arrow.focus({ preventScroll: true });
+  window.scrollTo(0, saved.page);
+  if (wrap) wrap.scrollTop = saved.table;
+})();

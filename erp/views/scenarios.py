@@ -9,11 +9,12 @@ from django.shortcuts import redirect
 from django.urls import reverse
 
 from cosmetics_erp.services.bom import PARENT_TYPES
-from cosmetics_erp.services.mrp import WEEKS
+from cosmetics_erp.services.planning import WEEKS
 from cosmetics_erp.services.scenario import scenario_shortages
 from erp.models import Scenario
 
 from .page import Page
+from .weeks import week_index, week_name, week_options, week_start
 
 EDIT_NEW_ROWS = 3
 WEIGHT_TYPES = ("RAW", "BULK")
@@ -34,7 +35,8 @@ def _open_po_frame(page: Page) -> pd.DataFrame:
     return po_rows
 
 
-def _parse_lines(post) -> tuple[list[dict], list[str]]:
+def _parse_lines(page: Page, post) -> tuple[list[dict], list[str]]:
+    """Posted lines. Each keeps the date of its week, so it stays on that week as time passes."""
     count = int(post.get("row_count", "0") or 0)
     lines, errors = [], []
     for i in range(count):
@@ -44,15 +46,44 @@ def _parse_lines(post) -> tuple[list[dict], list[str]]:
             continue
         try:
             qty = float(qty_text.replace(",", ""))
-            week = int(post.get(f"line_week_{i}", "1"))
         except ValueError:
             errors.append(f"שורה {i + 1}: כמות או שבוע לא תקינים")
             continue
-        if not sku or qty <= 0 or not 1 <= week <= len(WEEKS):
+        week = post.get(f"line_week_{i}", "")
+        day = page.planning.parse_date(week)
+        # A week that has passed since it was chosen is kept; one beyond the plan is refused.
+        in_range = day is not None and (day < page.plan_start or week_index(page, week) is not None)
+        if not sku or not 0 < qty < float("inf") or not in_range:
             errors.append(f"שורה {i + 1}: צריך מוצר, שבוע ו-כמות גדולה מאפס")
             continue
-        lines.append({"sku": sku, "week": week, "qty": qty})
+        lines.append({"sku": sku, "week_start": day.isoformat(), "qty": qty})
     return lines, errors
+
+
+def _line_date(page: Page, line: dict):
+    """The week of a saved line. Older lines hold a position (1 = the first week) instead of a date."""
+    day = page.planning.parse_date(line.get("week_start", ""))
+    return day or week_start(page, max(int(line.get("week", 1)), 1) - 1)
+
+
+def _line_view(page: Page, line: dict) -> dict:
+    day = _line_date(page, line)
+    index = week_index(page, day.isoformat())
+    past = day < page.plan_start
+    name = week_name(page, index) if index is not None else day.strftime("%d/%m/%Y")
+    if past:
+        name += page.L(" (עבר, נספר השבוע)", " (past, counted this week)")
+    return {**line, "week_start": day.isoformat(), "week_name": name, "past": past}
+
+
+def _service_lines(page: Page, lines: list[dict]) -> list[dict]:
+    """Lines as the calculation takes them: a week position, the past counted in this week."""
+    out = []
+    for line in lines:
+        index = (_line_date(page, line) - page.plan_start).days // 7
+        if index < len(WEEKS):
+            out.append({"sku": line["sku"], "week": max(index, 0) + 1, "qty": line["qty"]})
+    return out
 
 
 def _visible_scenario(request, scenario_id: int) -> Scenario:
@@ -81,7 +112,7 @@ def scenarios(request):
             if action in ("save", "toggle_share", "delete", "rename"):
                 scenario = _own_scenario(request, int(request.POST.get("scenario_id", "0") or 0))
                 if action == "save":
-                    lines, errors = _parse_lines(request.POST)
+                    lines, errors = _parse_lines(page, request.POST)
                     if errors:
                         for e in errors:
                             page.error(e)
@@ -125,18 +156,18 @@ def scenarios(request):
         result_rows, line_rows = [], []
         if selected:
             lines = selected.lines or []
+            line_rows = [_line_view(page, line) for line in lines]
             if is_owner:
-                line_rows = lines + [{"sku": "", "week": 1, "qty": ""} for _ in range(EDIT_NEW_ROWS)]
-            else:
-                line_rows = lines
-            suggestions = scenario_shortages(catalog, bom, _open_po_frame(page), lines)
+                line_rows += [{"sku": "", "week_start": page.plan_start.isoformat(), "qty": ""}
+                              for _ in range(EDIT_NEW_ROWS)]
+            suggestions = scenario_shortages(catalog, bom, _open_po_frame(page), _service_lines(page, lines))
             for r in suggestions.itertuples():
                 is_w = r.item_type in WEIGHT_TYPES
                 result_rows.append({
                     "sku": r.sku,
                     "name": r.name,
                     "type": r.item_type,
-                    "week": f"{L('שבוע', 'Week')} {r.need_week[1:]}",
+                    "week": week_name(page, WEEKS.index(r.need_week)),
                     "now": r.need_week == "W1",
                     "short": page.fmt(float(r.shortfall_base), is_w),
                     "order": page.fmt(float(r.order_base), is_w),
@@ -153,7 +184,7 @@ def scenarios(request):
             selected=selected,
             is_owner=is_owner,
             products=products,
-            weeks=[{"value": i + 1, "label": f"{L('שבוע', 'Week')} {i + 1}"} for i in range(len(WEEKS))],
+            week_groups=week_options(page),
             line_rows=line_rows,
             result_rows=result_rows,
             shortage_count=len(result_rows),

@@ -131,7 +131,8 @@
     <form method="post" action="{{ here }}">
       {% csrf_token %}
       <input type="hidden" name="action" value="review">
-      <div class="table-wrap"><table class="editor">
+      <div class="table-wrap"><table class="editor fit">
+        <colgroup><col style="width: 6.5%"><col style="width: 17%"><col style="width: 9%"><col style="width: 10.5%"><col style="width: 13.5%"><col style="width: 13.5%"><col style="width: 9.5%"><col style="width: 9.5%"><col style="width: 7.5%"><col style="width: 3.5%"></colgroup>
         <thead><tr>
           <th>{% if is_he %}מק"ט{% else %}SKU{% endif %}</th><th>{% if is_he %}שם פריט{% else %}Item name{% endif %}</th>
           <th>{% if is_he %}סוג פריט{% else %}Item type{% endif %}</th>
@@ -144,14 +145,14 @@
         {% for r in catalog_editable %}{% with i=forloop.counter0 %}
           <tr>
             <td><input name="sku_{{ i }}" value="{{ r.sku }}"></td>
-            <td><input name="name_{{ i }}" value="{{ r.name }}"></td>
+            <td><textarea class="wrap-field" rows="1" name="name_{{ i }}">{{ r.name }}</textarea></td>
             <td><select name="item_type_{{ i }}">{% for t in item_types %}<option value="{{ t }}"{% if t == r.item_type %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></td>
             <td><span class="qty-wrap"><input name="stock_val_{{ i }}" value="{{ r.stock_val }}" inputmode="decimal"><span class="qty-unit">{% if r.item_type == "RAW" or r.item_type == "BULK" %}{{ w_label }}{% else %}{{ u_label }}{% endif %}</span></span></td>
-            <td><input name="open_orders_{{ i }}" value="{{ r.open_orders }}"></td>
-            <td><input name="stock_movements_{{ i }}" value="{{ r.stock_movements }}"></td>
-            <td><input name="main_supplier_{{ i }}" value="{{ r.main_supplier }}"></td>
-            <td><input name="alt_suppliers_{{ i }}" value="{{ r.alt_suppliers }}"></td>
-            <td><input name="last_stock_entry_{{ i }}" value="{{ r.last_stock_entry }}"></td>
+            <td><textarea class="wrap-field" rows="1" name="open_orders_{{ i }}">{{ r.open_orders }}</textarea></td>
+            <td><textarea class="wrap-field" rows="1" name="stock_movements_{{ i }}">{{ r.stock_movements }}</textarea></td>
+            <td><textarea class="wrap-field" rows="1" name="main_supplier_{{ i }}">{{ r.main_supplier }}</textarea></td>
+            <td><textarea class="wrap-field" rows="1" name="alt_suppliers_{{ i }}">{{ r.alt_suppliers }}</textarea></td>
+            <td><textarea class="wrap-field" rows="1" name="last_stock_entry_{{ i }}">{{ r.last_stock_entry }}</textarea></td>
             <td><input type="checkbox" name="delete_{{ i }}" value="1"></td>
           </tr>
         {% endwith %}{% endfor %}

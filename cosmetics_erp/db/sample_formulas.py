@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 
 from cosmetics_erp.db.schema import init_db
 from cosmetics_erp.services.planning import PLAN_START_KEY, current_plan_start
+from cosmetics_erp.services.schedule import set_week
 
 # key: (Hebrew, English, price per kg, supplier, minimum order kg)
 RAW = {
@@ -47,7 +48,7 @@ RAW = {
 }
 RAW_SKU = {key: str(1001 + i) for i, key in enumerate(RAW)}
 
-# bulk SKU: (Hebrew, English, bulk stock kg, weekly production kg W1..W8, formula kg per 1000 kg)
+# bulk SKU: (Hebrew, English, bulk stock kg, weekly production kg for the first eight weeks, formula kg per 1000 kg)
 BULK = {
     "2001": ("ווקס חוחובה לשיער", "Jojoba Hair Wax", 100, [0, 0, 150, 0, 0, 100, 0, 0], {
         "aqua": 485, "ceteareth25": 220, "peg7": 70, "glycerin": 60, "beeswax": 50, "jojoba": 45,
@@ -161,7 +162,7 @@ def _nice(value: float) -> float:
 def load_sample_formulas(conn: sqlite3.Connection, today: date | None = None) -> None:
     """Replace the catalog, trees, plan, orders and records with the sample data.
 
-    Everything happens in one transaction. The eight-week plan starts in the current week.
+    Everything happens in one transaction. The sample plan covers the eight weeks from the current one.
     """
     init_db(conn)  # creates the tables when the database is new
     today = today or date.today()
@@ -175,9 +176,13 @@ def load_sample_formulas(conn: sqlite3.Connection, today: date | None = None) ->
         c = conn.cursor()
         c.execute("DELETE FROM Batches WHERE sku NOT IN (SELECT sku FROM Catalog WHERE primary_warehouse = 'WH_COLOR')")
         c.execute("DELETE FROM Catalog WHERE primary_warehouse IS NOT 'WH_COLOR'")
-        for table in ("BOM", "WeeklySchedule", "PurchaseOrders", "StockMovements", "BatchConsumption",
-                      "TableBackups", "Projects", "AltSkus", "Shipments"):
+        for table in ("BOM", "WeeklySchedule", "PlanWeeks", "PurchaseOrders", "StockMovements", "BatchConsumption",
+                      "TableBackups", "Projects", "AltSkus", "Shipments", "PrrNotes"):
             c.execute(f"DELETE FROM {table}")
+
+        def plan_weeks(sku, quantities):
+            for index, qty in enumerate(quantities):
+                set_week(c, sku, start + timedelta(weeks=index), qty)
 
         def item(sku, label, kind, units, grams, supplier, price, moq, warehouse, shelf_days):
             c.execute("INSERT INTO Catalog VALUES (?,?,?,?,?,'0','-',?,'-','-',?,?,?,?,?)",
@@ -201,7 +206,7 @@ def load_sample_formulas(conn: sqlite3.Connection, today: date | None = None) ->
                  "WH_BULK", 180)
             for key, qty in formula.items():
                 c.execute("INSERT INTO BOM VALUES (?,?,'RAW',0,?)", (sku, RAW_SKU[key], qty))
-            c.execute("INSERT INTO WeeklySchedule VALUES (?,?,?,?,?,?,?,?,?)", (sku, *plan))
+            plan_weeks(sku, plan)
 
         pack_need = {sku: sum(sum(f[4]) for f in FG.values() if sku in f[7]) for sku in PKG}
         for sku, (he, en, price, supplier) in PKG.items():
@@ -213,7 +218,7 @@ def load_sample_formulas(conn: sqlite3.Connection, today: date | None = None) ->
             c.execute("INSERT INTO BOM VALUES (?,?,'BULK',0,?)", (sku, bulk, grams))
             for part in packaging:
                 c.execute("INSERT INTO BOM VALUES (?,?,'PKG',1,0)", (sku, part))
-            c.execute("INSERT INTO WeeklySchedule VALUES (?,?,?,?,?,?,?,?,?)", (sku, *plan))
+            plan_weeks(sku, plan)
 
         on_the_way: dict[str, list[tuple[date, str]]] = {}
         for number, key, qty, days, counted_from, status in ORDERS:

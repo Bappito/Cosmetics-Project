@@ -64,7 +64,8 @@
     <form method="post" action="?">
       {% csrf_token %}
       <input type="hidden" name="action" value="po_review">
-      <div class="table-wrap"><table class="editor">
+      <div class="table-wrap"><table class="editor fit">
+        <colgroup><col style="width: 8%"><col style="width: 6.5%"><col style="width: 12%"><col style="width: 8%"><col style="width: 9.5%"><col style="width: 7%"><col style="width: 11.5%"><col style="width: 11.5%"><col style="width: 10%"><col style="width: 12%"><col style="width: 4%"></colgroup>
         <thead><tr>
           <th>{% if is_he %}הזמנה{% else %}PO{% endif %}</th><th>{% if is_he %}מק"ט{% else %}SKU{% endif %}</th><th>{% if is_he %}ספק{% else %}Supplier{% endif %}</th>
           <th>{% if is_he %}כמות יח'{% else %}Qty units{% endif %}</th><th>{% if is_he %}כמות משקל (גרם){% else %}Weight qty (g){% endif %}</th><th>{% if is_he %}מחיר{% else %}Unit price{% endif %}</th>

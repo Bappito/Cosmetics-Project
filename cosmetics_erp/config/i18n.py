@@ -109,19 +109,24 @@ HE_MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "י
 
 
 def build_plan_periods(is_he: bool, plan_start) -> list[tuple[str, str, str]]:
-    """Eight weeks starting at plan_start, labelled with the real dates."""
+    """(code, month, label) for every week of the horizon, from ``plan_start``.
+
+    The code (W1...) is the position in the plan. The label is the week number in the year.
+    """
     from datetime import timedelta
 
+    from .constants import HORIZON_WEEKS, week_of_year
+
     periods = []
-    for i in range(8):
+    for i in range(HORIZON_WEEKS):
         start = plan_start + timedelta(days=7 * i)
-        end = start + timedelta(days=6)
+        number = week_of_year(start)[1]
         if is_he:
             month = f"{HE_MONTHS[start.month - 1]} {start.year}"
-            label = f"שבוע {i + 1}"
+            label = f"שבוע {number}"
         else:
             month = start.strftime("%b %Y")
-            label = f"Week {i + 1}"
+            label = f"Week {number}"
         periods.append((f"W{i + 1}", month, label))
     return periods
 

@@ -18,7 +18,7 @@ def test_schedule_adds_quantities_per_week_and_product():
 
 
 def test_week_outside_the_plan_is_ignored():
-    schedule = scenario_schedule([{"sku": "5001", "week": 9, "qty": 10}])
+    schedule = scenario_schedule([{"sku": "5001", "week": len(WEEKS) + 1, "qty": 10}])
     assert schedule.empty
 
 

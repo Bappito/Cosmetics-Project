@@ -8,11 +8,11 @@ from collections import defaultdict
 from datetime import date
 
 from cosmetics_erp.formatting import format_date
-from cosmetics_erp.services.where_used import WEEKS
+from cosmetics_erp.services.planning import WEEKS
 
 from .page import Page
 
-BEYOND = len(WEEKS)  # week index of an order due after the eight-week plan
+BEYOND = len(WEEKS)  # week index of an order due after the planning horizon
 
 
 def _when(page: Page, eta: date, today: date) -> str:
@@ -57,7 +57,7 @@ def open_arrivals(page: Page, today: date | None = None) -> dict[str, list[dict]
 
 def _week_name(page: Page, index: int) -> str:
     if index >= BEYOND:
-        return page.L("אחרי 8 השבועות", "after the 8 weeks")
+        return page.L("אחרי טווח התכנון", "after the planning horizon")
     return page.periods[index][2]
 
 
