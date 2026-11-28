@@ -2,7 +2,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from django.contrib.auth.models import Group, User
+from django.contrib.auth.models import Group, Permission, User
 from django.test import Client, TestCase
 
 
@@ -118,6 +118,8 @@ from django.urls import reverse
 from openpyxl import load_workbook
 
 from cosmetics_erp.services.excel import workbook_bytes
+from cosmetics_erp.services.planning import current_plan_start
+from cosmetics_erp.services.schedule import set_week
 
 
 class ScreenTestBase(TestCase):
@@ -345,10 +347,12 @@ class ScheduleAndRunTests(ScreenTestBase):
     def test_quick_planner_sets_week_and_can_be_undone(self):
         sku = self.first_sku("FG")
         self.client.post("/production/", {"action": "plan"})  # no-op submit with missing values is refused
-        self.client.post("/master-work/", {"action": "plan", "plan_sku": sku, "plan_week": "W3", "plan_qty": "42"})
-        self.assertEqual(self.query(f"SELECT W3 FROM WeeklySchedule WHERE parent_sku=?", sku)[0][0], 42)
+        week = (current_plan_start() + timedelta(weeks=2)).isoformat()
+        planned = "SELECT qty FROM PlanWeeks WHERE parent_sku=? AND week_start=?"
+        self.client.post("/master-work/", {"action": "plan", "plan_sku": sku, "plan_week": week, "plan_qty": "42"})
+        self.assertEqual(self.query(planned, sku, week), [(42,)])
         self.client.post(f"/undo/master_work/schedule/", {"next": "/master-work/"})
-        self.assertNotEqual(self.query(f"SELECT W3 FROM WeeklySchedule WHERE parent_sku=?", sku)[0][0], 42)
+        self.assertNotEqual(self.query(planned, sku, week), [(42,)])
 
     def test_production_run_posts_and_creates_bulk_batch(self):
         bulk = self.first_sku("BULK")
@@ -604,6 +608,175 @@ class PrrAndSummaryTests(ScreenTestBase):
         self.assertEqual(self.client.get("/prr/").status_code, 403)
 
 
+class PrrNoteTests(ScreenTestBase):
+    """The PRR note column: typed notes replace the open-order text, which stays visible."""
+
+    def row(self, sku="1003"):
+        return next(r for r in self.client.get("/prr/").context["rows"] if str(r["sku"]) == sku)
+
+    def save(self, note, sku="1003"):
+        return self.client.post("/prr/note/", {"sku": sku, "note": note})
+
+    def test_without_a_typed_note_the_open_orders_show(self):
+        row = self.row()
+        self.assertTrue(row["pos"])
+        self.assertEqual((row["note"], row["note_typed"]), (row["pos"], False))
+        self.assertContains(self.client.get("/prr/"), 'class="prr-note-input"')
+
+    def test_a_typed_note_is_saved_and_clearing_it_returns_the_orders(self):
+        auto = self.row()["pos"]
+        saved = self.save("  call the supplier  ")
+        self.assertEqual(saved.json(), {"note": "call the supplier", "auto": auto, "typed": True})
+        row = self.row()
+        self.assertEqual((row["note"], row["note_typed"], row["pos"]), ("call the supplier", True, auto))
+        self.assertEqual(self.save("").json(), {"note": auto, "auto": auto, "typed": False})
+        self.assertEqual(self.query("SELECT COUNT(*) FROM PrrNotes"), [(0,)])
+
+    def test_saving_the_automatic_text_keeps_it_automatic(self):
+        auto = self.row()["pos"]
+        self.assertFalse(self.save(auto).json()["typed"])
+        self.assertEqual(self.query("SELECT COUNT(*) FROM PrrNotes"), [(0,)])
+
+    def test_bad_input_is_refused(self):
+        self.client.get("/prr/")
+        self.assertEqual(self.save("x", sku="NOPE").status_code, 404)
+        self.assertEqual(self.save("x" * 501).status_code, 400)
+        self.assertEqual(self.client.get("/prr/note/").status_code, 405)
+
+    def test_a_user_without_edit_permission_cannot_change_notes(self):
+        reader = User.objects.create_user(username="reader", password="pw-test-123")
+        reader.user_permissions.add(Permission.objects.get(codename="view_prr"))
+        self.client.login(username="reader", password="pw-test-123")
+        self.assertNotContains(self.client.get("/prr/"), "prr-note-input")
+        self.assertEqual(self.save("x").status_code, 403)
+
+
+class YearPlanTests(ScreenTestBase):
+    """The plan is stored by date and reaches a year ahead; screens show eight weeks of it."""
+
+    def week(self, index):
+        return (current_plan_start() + timedelta(weeks=index)).isoformat()
+
+    def plan(self, sku, index, qty):
+        return self.client.post("/master-work/", {"action": "plan", "plan_sku": sku, "plan_week": self.week(index),
+                                                  "plan_qty": str(qty)})
+
+    def planned(self, sku):
+        return dict(self.query("SELECT week_start, qty FROM PlanWeeks WHERE parent_sku=?", sku))
+
+    def test_any_week_of_the_next_year_can_be_planned(self):
+        self.client.get("/prr/")
+        self.plan("5001", 52, 70)
+        self.assertEqual(self.planned("5001")[self.week(52)], 70)
+        self.plan("5001", 53, 70)  # beyond the horizon
+        self.assertNotIn(self.week(53), self.planned("5001"))
+
+    def test_every_planning_screen_shows_the_chosen_eight_weeks(self):
+        for url in ("/prr/", "/production/", "/packaging/", "/master-work/"):
+            with self.subTest(url=url):
+                now = self.client.get(url).context["window"]
+                self.assertEqual([w["value"] for w in now["weeks"]], [self.week(i) for i in range(8)])
+                self.assertEqual((now["previous"], bool(now["next"])), ("", True))
+                far = self.client.get(url, {"from": self.week(30)}).context["window"]
+                self.assertEqual(far["weeks"][0]["value"], self.week(30))
+                last = self.client.get(url, {"from": "2999-01-01"}).context["window"]
+                self.assertEqual(last["first"], 0)  # an unknown date shows the current weeks
+                end = self.client.get(url, {"from": self.week(52)}).context["window"]
+                self.assertEqual((end["weeks"][-1]["value"], end["next"]), (self.week(52), ""))
+
+    def test_the_heading_arrows_move_one_week(self):
+        for url in ("/prr/", "/production/", "/packaging/", "/master-work/"):
+            with self.subTest(url=url):
+                first = self.client.get(url)
+                window = first.context["window"]
+                self.assertEqual(window["step_previous"], "")
+                self.assertEqual(window["step_next"], f"?from={self.week(1)}")
+                self.assertContains(first, "week-arrow is-next")
+                self.assertNotContains(first, "week-arrow is-prev")
+                second = self.client.get(url, {"from": self.week(1)}).context["window"]
+                self.assertEqual((second["step_previous"], second["step_next"]), ("?", f"?from={self.week(2)}"))
+                end = self.client.get(url, {"from": self.week(52)})
+                self.assertEqual(end.context["window"]["step_next"], "")
+                self.assertNotContains(end, "week-arrow is-next")
+
+    def test_the_weekly_table_edits_far_weeks_after_review(self):
+        weeks = [self.week(i) for i in range(20, 28)]
+        url = f"/packaging/?from={weeks[0]}"
+        self.client.get(url)
+        post = {"action": "sched_review", "edit_week": weeks}
+        post.update({f"q_{week}_5001": "0" for week in weeks})
+        post[f"q_{weeks[3]}_5001"] = "125"
+        self.client.post(url, post)
+        self.assertNotIn(weeks[3], self.planned("5001"))  # nothing is saved before the confirmation
+        review = self.client.get(url).context["schedule_review"]
+        self.assertEqual([r["values"][3] for r in review["rows"]], ["125"])
+        self.client.post(url, {"action": "sched_confirm", "confirmed": "1"})
+        self.assertEqual(self.planned("5001")[weeks[3]], 125)
+
+    def test_a_far_shortage_is_flagged_and_exported(self):
+        self.client.post("/settings/language/en/")
+        self.client.get("/prr/")
+        conn = self.erp()
+        conn.execute("DELETE FROM PlanWeeks")
+        set_week(conn, "5001", current_plan_start() + timedelta(weeks=40), 10_000_000)
+        conn.commit()
+        conn.close()
+        rows = self.client.get("/prr/?kind=packaging").context["rows"]
+        flagged = [r for r in rows if r["short_later"]]
+        self.assertTrue(flagged)
+        self.assertEqual(flagged[0]["short_later"]["from"], self.week(40))
+        self.assertNotIn("red", {w["status"] for r in rows for w in r["weeks"]})
+
+        def sheet(query):
+            return load_workbook(io.BytesIO(self.client.get(f"/prr/export/?kind=packaging{query}").content)).active
+
+        self.assertEqual(sheet("&range=year").max_row, 2 + len(rows) * 53)
+        self.assertEqual(sheet("").max_row, 2 + len(rows) * 8)
+        self.assertEqual(sheet("&only=short").max_row, 2 + len(flagged) * 53)
+
+    def test_purchase_planning_follows_the_chosen_range(self):
+        self.client.get("/mrp/")
+        conn = self.erp()
+        conn.execute("DELETE FROM PlanWeeks")
+        set_week(conn, "5001", current_plan_start() + timedelta(weeks=40), 10_000_000)
+        conn.commit()
+        conn.close()
+        self.assertTrue(self.client.get("/mrp/").context["has_suggestions"])  # a year by default
+        self.assertFalse(self.client.get("/mrp/?weeks=8").context["has_suggestions"])
+        before = self.query("SELECT COUNT(*) FROM PurchaseOrders")
+        self.client.post("/mrp/", {"action": "create", "confirmed": "1", "weeks": "8"})
+        self.assertEqual(self.query("SELECT COUNT(*) FROM PurchaseOrders"), before)
+
+    def test_a_week_without_a_plan_is_not_shown_as_short(self):
+        self.client.get("/prr/")
+        conn = self.erp()
+        conn.execute("DELETE FROM PlanWeeks")
+        set_week(conn, "5001", current_plan_start(), 10_000_000)  # leaves its stock short from then on
+        conn.commit()
+        conn.close()
+        page = self.client.get("/master-work/", {"from": self.week(20)})
+        row = next(r for r in page.context["rows"] if str(r["sku"]) == "5001")
+        self.assertEqual([c["planned"] for c in row["weeks"]], [0] * 8)
+        self.assertNotContains(page, "week-cell stock-short")
+        self.assertContains(page, "week-cell stock-idle")
+
+    def test_the_old_eight_columns_move_to_dates_once(self):
+        from cosmetics_erp.services.schedule import MIGRATED_KEY, migrate_week_columns
+        self.client.get("/prr/")
+        conn = self.erp()
+        conn.execute("DELETE FROM PlanWeeks")
+        conn.execute("DELETE FROM WeeklySchedule")
+        conn.execute("INSERT INTO WeeklySchedule (parent_sku, W1, W3) VALUES ('5001', 5, 7)")
+        conn.execute("DELETE FROM Settings WHERE key = ?", (MIGRATED_KEY,))
+        anchor = date(2026, 11, 22)
+        migrate_week_columns(conn, anchor)
+        conn.execute("UPDATE WeeklySchedule SET W1 = 99")
+        migrate_week_columns(conn, anchor)  # the second time changes nothing
+        rows = conn.execute("SELECT week_start, qty FROM PlanWeeks ORDER BY week_start").fetchall()
+        conn.close()
+        self.assertEqual(rows, [("2026-11-22", 5), ("2026-12-06", 7)])
+
+
 class ScenarioPrivacyTests(ScreenTestBase):
     def setUp(self):
         super().setUp()
@@ -616,12 +789,14 @@ class ScenarioPrivacyTests(ScreenTestBase):
     def test_owner_creates_and_saves_a_scenario(self):
         self.client.post("/scenarios/", {"action": "create", "name": "Plan A"})
         scenario = self.Scenario.objects.get(name="Plan A")
+        week = (current_plan_start() + timedelta(weeks=40)).isoformat()
         self.client.post("/scenarios/", {
             "action": "save", "scenario_id": scenario.pk, "row_count": "1",
-            "line_sku_0": "5001", "line_week_0": "2", "line_qty_0": "100",
+            "line_sku_0": "5001", "line_week_0": week, "line_qty_0": "100",
         })
         scenario.refresh_from_db()
-        self.assertEqual(scenario.lines, [{"sku": "5001", "week": 2, "qty": 100.0}])
+        self.assertEqual(scenario.lines, [{"sku": "5001", "week_start": week, "qty": 100.0}])
+        self.assertContains(self.client.get(f"/scenarios/?id={scenario.pk}"), f'value="{week}" selected')
 
     def test_private_scenario_is_hidden_from_other_users(self):
         scenario = self.Scenario.objects.create(owner=self.user, name="Secret", lines=[])
@@ -743,9 +918,9 @@ class PrrQuietWeekTests(ScreenTestBase):
 
     def plan(self, **weeks_by_parent):
         conn = self.erp()
-        conn.execute("UPDATE WeeklySchedule SET W1=0, W2=0, W3=0, W4=0, W5=0, W6=0, W7=0, W8=0")
+        conn.execute("DELETE FROM PlanWeeks")
         for parent, (week, qty) in weeks_by_parent.items():
-            conn.execute(f"UPDATE WeeklySchedule SET {week} = ? WHERE parent_sku = ?", (qty, parent[1:]))
+            set_week(conn, parent[1:], current_plan_start() + timedelta(weeks=int(week[1:]) - 1), qty)
         conn.commit()
         conn.close()
 

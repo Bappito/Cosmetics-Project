@@ -73,7 +73,8 @@
             {% for p in products %}<option value="{{ p.sku }}"{% if p.sku == l.sku %} selected{% endif %}>{{ p.label }}</option>{% endfor %}
           </select></td>
           <td><select name="line_week_{{ i }}">
-            {% for w in weeks %}<option value="{{ w.value }}"{% if w.value == l.week %} selected{% endif %}>{{ w.label }}</option>{% endfor %}
+            {% if l.past %}<option value="{{ l.week_start }}" selected>{{ l.week_name }}</option>{% endif %}
+            {% for g in week_groups %}<optgroup label="{{ g.month }}">{% for w in g.weeks %}<option value="{{ w.value }}"{% if w.value == l.week_start %} selected{% endif %}>{{ w.name }}</option>{% endfor %}</optgroup>{% endfor %}
           </select></td>
           <td><input name="line_qty_{{ i }}" value="{{ l.qty|default_if_none:'' }}" inputmode="decimal"></td>
         </tr>
@@ -88,7 +89,7 @@
   {% else %}
   <div class="table-wrap table-flat"><table>
     <thead><tr><th>{% if is_he %}מוצר אב{% else %}Parent product{% endif %}</th><th>{% if is_he %}שבוע{% else %}Week{% endif %}</th><th>{% if is_he %}כמות{% else %}Quantity{% endif %}</th></tr></thead>
-    <tbody>{% for l in line_rows %}<tr><td><span class="code">{{ l.sku }}</span></td><td>{{ l.week }}</td><td class="num">{{ l.qty }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for l in line_rows %}<tr><td><span class="code">{{ l.sku }}</span></td><td>{{ l.week_name }}</td><td class="num">{{ l.qty }}</td></tr>{% endfor %}</tbody>
   </table></div>
   {% endif %}
 </section>

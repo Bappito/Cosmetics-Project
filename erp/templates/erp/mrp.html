@@ -8,6 +8,11 @@
   <p class="muted">{{ subtitle }}</p>
 </div>
 
+<nav class="segmented" aria-label="{% if is_he %}טווח התכנון{% else %}Planning range{% endif %}">
+  {% for r in ranges %}<a href="?weeks={{ r.value }}" class="seg{% if r.active %} active{% endif %}"{% if r.active %} aria-current="true"{% endif %}>{{ r.label }}</a>{% endfor %}
+</nav>
+<p class="muted small">{% if is_he %}הטווח המוצג: מהשבוע הנוכחי עד {{ range_end }}.{% else %}Shown: from this week to {{ range_end }}.{% endif %}</p>
+
 {% if not has_suggestions %}
   <div class="notice success">{% if is_he %}אין צורך ברכש נוסף לתוכנית הנוכחית.{% else %}No purchases needed for the current plan.{% endif %}</div>
 {% else %}
@@ -18,7 +23,7 @@
     <thead><tr><th>{% if is_he %}מק"ט{% else %}SKU{% endif %}</th><th>{% if is_he %}פריט{% else %}Item{% endif %}</th><th>{% if is_he %}חודש{% else %}Month{% endif %}</th><th>{% if is_he %}חסר בחודש{% else %}Short in month{% endif %}</th><th>{% if is_he %}להזמין בחודש{% else %}To order in month{% endif %}</th><th>{% if is_he %}ספק{% else %}Supplier{% endif %}</th></tr></thead>
     <tbody>{% for r in table %}<tr><td>{{ r.sku }}</td><td>{{ r.name }}</td><td>{{ r.month }}</td><td>{{ r.short|safe }}</td><td>{{ r.order|safe }}</td><td>{{ r.supplier }}</td></tr>{% endfor %}</tbody>
   </table></div>
-  <p><a class="btn-ghost" href="{% url 'mrp_export' %}">{% if is_he %}הורד לאקסל (שבועי){% else %}Download Excel (weekly){% endif %}</a></p>
+  <p><a class="btn-ghost" href="{% url 'mrp_export' %}?weeks={{ weeks }}">{% if is_he %}הורד לאקסל (שבועי){% else %}Download Excel (weekly){% endif %}</a></p>
 </section>
 
 <section class="block">
@@ -26,7 +31,8 @@
   <form method="post" action="{% url 'mrp' %}" class="stack">
     {% csrf_token %}
     <input type="hidden" name="action" value="create">
-    <label class="check"><input type="checkbox" name="confirmed" required> {% if is_he %}בדקתי את ההצעות ואני מאשר/ת ליצור הזמנות טיוטה.{% else %}I reviewed the suggestions and confirm creating draft orders.{% endif %}</label>
+    <input type="hidden" name="weeks" value="{{ weeks }}">
+    <label class="check"><input type="checkbox" name="confirmed" required> {% if is_he %}בדקתי את ההצעות ואני מאשר/ת ליצור הזמנות טיוטה ({{ drafts_count }}) לטווח של {{ range_label }}.{% else %}I reviewed the suggestions and confirm creating draft orders ({{ drafts_count }}) for: {{ range_label }}.{% endif %}</label>
     <div class="actions"><button type="submit" class="btn-primary">{% if is_he %}צור הזמנות טיוטה{% else %}Create draft POs{% endif %}</button></div>
   </form>
 </section>

@@ -46,6 +46,9 @@ def init_db(conn: sqlite3.Connection):
         W5 REAL DEFAULT 0, W6 REAL DEFAULT 0, W7 REAL DEFAULT 0, W8 REAL DEFAULT 0
     )""")
 
+    from cosmetics_erp.services.schedule import create_plan_table
+
+    create_plan_table(c)  # the plan by week; WeeklySchedule above is the older eight-column form
     c.execute("""CREATE TABLE IF NOT EXISTS PurchaseOrders (
         po_id INTEGER PRIMARY KEY AUTOINCREMENT,
         po_number TEXT,
@@ -108,6 +111,13 @@ def init_db(conn: sqlite3.Connection):
         at TEXT,
         scope TEXT,
         action TEXT
+    )""")
+    # A note typed on the PRR screen; without one the screen shows the item's open purchase orders.
+    c.execute("""CREATE TABLE IF NOT EXISTS PrrNotes (
+        sku TEXT PRIMARY KEY,
+        note TEXT NOT NULL,
+        updated_at TEXT,
+        updated_by TEXT
     )""")
     c.execute("""CREATE TABLE IF NOT EXISTS Settings (
         key TEXT PRIMARY KEY,
@@ -213,4 +223,10 @@ def init_db(conn: sqlite3.Connection):
     from cosmetics_erp.db.records import create_record_tables, seed_record_demo
     create_record_tables(c)
     seed_record_demo(conn)
+    from datetime import date
+
+    from cosmetics_erp.services.schedule import migrate_week_columns
+
+    stored = c.execute("SELECT value FROM Settings WHERE key = ?", (PLAN_START_KEY,)).fetchone()
+    migrate_week_columns(conn, date.fromisoformat(stored[0]))
     # The connection is shared across reruns (see db/connection.py), so it must not be closed here.

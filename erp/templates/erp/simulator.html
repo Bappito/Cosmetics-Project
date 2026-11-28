@@ -19,7 +19,7 @@
     <label>{% if is_he %}בחר מק"ט אב לתכנון:{% else %}Select parent SKU:{% endif %}
       <select name="plan_sku">{% for o in planner.options %}<option value="{{ o.sku }}">{{ o.label }}</option>{% endfor %}</select></label>
     <label>{% if is_he %}למתי (בחר חודש ושבוע):{% else %}Target month and week:{% endif %}
-      <select name="plan_week">{% for w in planner.weeks %}<option value="{{ w.code }}">{{ w.label }}</option>{% endfor %}</select></label>
+      <select name="plan_week">{% for g in planner.week_groups %}<optgroup label="{{ g.month }}">{% for w in g.weeks %}<option value="{{ w.value }}"{% if w.selected %} selected{% endif %}>{{ w.name }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
     <label>{% if is_he %}כמות מתוכננת{% else %}Planned quantity{% endif %}
       <span class="qty-wrap"><input name="plan_qty" value="0" inputmode="decimal"><span class="qty-unit">{{ planner.unit_label }}</span></span></label>
     <div class="actions"><button type="submit" class="btn-primary">{% if is_he %}עדכן תכנון{% else %}Update plan{% endif %}</button></div>
@@ -35,30 +35,33 @@
 {# Weekly plan by parent SKU #}
 <section class="block">
   <h2>{% if is_he %}מק"ט אב ותוכנית ייצור מתוכננת{% else %}Parent SKU planned schedule{% endif %}</h2>
+  {% include "erp/_week_nav.html" %}
   <div class="table-wrap"><table class="matrix-table prr-table plan-table">
     <thead>
-      <tr><th rowspan="2">{% if is_he %}מק"ט אב ותוכנית ייצור מתוכננת{% else %}Parent SKU planned schedule{% endif %}</th>
-        {% for g in month_groups %}<th colspan="{{ g.span }}" class="month-head">{{ g.label }}</th>{% endfor %}<th rowspan="2">{% if is_he %}סה"כ מתוכנן{% else %}Total planned{% endif %}</th></tr>
-      <tr>{% for w in weeks %}<th>{{ w.label }}</th>{% endfor %}</tr>
+      <tr><th rowspan="2">{% include "erp/_week_arrow.html" with url=window.step_previous step="prev" %}{% if is_he %}מק"ט אב ותוכנית ייצור מתוכננת{% else %}Parent SKU planned schedule{% endif %}</th>
+        {% for g in month_groups %}<th colspan="{{ g.span }}" class="month-head">{{ g.label }}</th>{% endfor %}<th rowspan="2">{% include "erp/_week_arrow.html" with url=window.step_next step="next" %}{% if is_he %}סה"כ ב-8 השבועות{% else %}Total in these 8 weeks{% endif %}</th></tr>
+      <tr>{% for w in weeks %}<th{% if w.current %} class="is-current"{% endif %}>{{ w.label }}<span class="week-date">{{ w.date }}</span></th>{% endfor %}</tr>
     </thead>
     <tbody>
     {% for r in weekly_table %}
-      <tr><td class="parent-col">{{ r.label|sku_only }}</td>{% for w in r.weeks %}<td{% if not w.value %} class="is-zero"{% endif %}><b>{{ w.value }}</b> <span class="cell-unit">{{ parent_unit }}</span></td>{% endfor %}<td class="plan-total"><b>{{ r.total }}</b> <span class="cell-unit">{{ parent_unit }}</span></td></tr>
+      <tr><td class="parent-col">{{ r.label|sku_only }}</td>{% for w in r.weeks %}<td{% if w.zero %} class="is-zero"{% endif %}><b>{{ w.qty }}</b> <span class="cell-unit">{{ parent_unit }}</span></td>{% endfor %}<td class="plan-total"><b>{{ r.total }}</b> <span class="cell-unit">{{ parent_unit }}</span></td></tr>
     {% endfor %}
     </tbody>
   </table></div>
 
   <details>
-    <summary>{% if is_he %}עריכת כל טבלת השבועות בבת אחת{% else %}Edit all weeks table{% endif %}</summary>
+    <summary>{% if is_he %}עריכת שמונת השבועות המוצגים{% else %}Edit the eight weeks shown{% endif %}</summary>
     <form method="post" action="{{ here }}">
       {% csrf_token %}
-      <div class="table-wrap"><table class="editor">
-        <thead><tr><th>{% if is_he %}מק"ט אב{% else %}Parent SKU{% endif %}</th>{% for w in weeks %}<th>{{ w.code }}</th>{% endfor %}</tr></thead>
+      {% for w in weeks %}<input type="hidden" name="edit_week" value="{{ w.value }}">{% endfor %}
+      <div class="table-wrap"><table class="editor fit">
+        <colgroup><col style="width: 16%">{% for w in weeks %}<col>{% endfor %}</colgroup>
+        <thead><tr><th>{% if is_he %}מק"ט אב{% else %}Parent SKU{% endif %}</th>{% for w in weeks %}<th>{{ w.label }}<span class="week-date">{{ w.date }}</span></th>{% endfor %}</tr></thead>
         <tbody>
-        {% for r in weekly_table %}{% with i=r.index %}
+        {% for r in weekly_table %}
           <tr><td class="parent-col">{{ r.label }}</td>
-          {% for w in r.weeks %}<td><span class="qty-wrap"><input name="{{ w.code }}_{{ i }}" value="{{ w.value }}" inputmode="decimal"><span class="qty-unit">{{ parent_unit }}</span></span></td>{% endfor %}</tr>
-        {% endwith %}{% endfor %}
+          {% for w in r.weeks %}<td><span class="qty-wrap"><input name="q_{{ w.value }}_{{ r.sku }}" value="{{ w.qty }}" inputmode="decimal" aria-label="{{ r.sku }} {{ w.value }}"><span class="qty-unit">{{ parent_unit }}</span></span></td>{% endfor %}</tr>
+        {% endfor %}
         </tbody>
       </table></div>
       <div class="actions"><button type="submit" name="action" value="sched_review" class="btn-primary">{% if is_he %}בדוק שינויים{% else %}Review changes{% endif %}</button></div>
@@ -66,9 +69,9 @@
   </details>
 
   {% if schedule_review %}
-    <div class="notice warning">{% if is_he %}נבדקו {{ schedule_review|length }} שורות ששונו.{% else %}Reviewing {{ schedule_review|length }} changed rows.{% endif %}</div>
-    <table class="matrix-table"><thead><tr><th>{% if is_he %}מק"ט אב{% else %}Parent SKU{% endif %}</th>{% for w in weeks %}<th>{{ w.code }}</th>{% endfor %}</tr></thead>
-      <tbody>{% for r in schedule_review %}<tr><td>{{ r.label }}</td>{% for w in r.weeks %}<td>{{ w.value }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+    <div class="notice warning">{% if is_he %}נבדקו {{ schedule_review.rows|length }} שורות ששונו.{% else %}Reviewing {{ schedule_review.rows|length }} changed rows.{% endif %}</div>
+    <div class="table-wrap"><table class="matrix-table"><thead><tr><th>{% if is_he %}מק"ט אב{% else %}Parent SKU{% endif %}</th>{% for w in schedule_review.weeks %}<th>{{ w.label }}<span class="week-date">{{ w.date }}</span></th>{% endfor %}</tr></thead>
+      <tbody>{% for r in schedule_review.rows %}<tr><td>{{ r.label }}</td>{% for v in r.values %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
     <form method="post" action="{{ here }}" class="stack">
       {% csrf_token %}
       <label class="check"><input type="checkbox" name="confirmed" required> {% if is_he %}בדקתי את השינויים ואני מאשר/ת לשמור אותם.{% else %}I reviewed these changes and want to save them.{% endif %}</label>

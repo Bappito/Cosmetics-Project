@@ -11,6 +11,7 @@ import pandas as pd
 from django.utils.html import format_html
 
 from cosmetics_erp.config import Localization
+from cosmetics_erp.config.constants import week_of_year
 from cosmetics_erp.services.capacity import packable_units
 from cosmetics_erp.services.costing import product_margins
 from cosmetics_erp.services.planning import PlanningService, get_plan_start
@@ -200,6 +201,9 @@ def build_dashboard(conn, lang: str, include_profit: bool = True, show: str = ""
     expiring = dated[(dated["exp"] >= today) & (dated["exp"] <= soon_limit)]
     later = dated[dated["exp"] > soon_limit].sort_values("exp").head(LATER_BATCHES_SHOWN)
 
+    start = get_plan_start(conn)
+    week = week_of_year(start)[1]
+
     capacity = packable_units(cat, bom)
     margins = product_margins(cat, bom) if include_profit else None
 
@@ -238,8 +242,8 @@ def build_dashboard(conn, lang: str, include_profit: bool = True, show: str = ""
             "Overview of stock levels, expiry dates, and open purchase orders.",
         ),
         "plan_note": L(
-            f"תוכנית 8 שבועות מתחילה ב-{get_plan_start(conn):%d/%m/%Y} · לחיצה על משבצת מציגה את הפירוט שלה",
-            f"8-week plan starts {get_plan_start(conn):%d/%m/%Y} · Select a tile to see its details",
+            f"תכנון לשנה קדימה, החל משבוע {week} ({start:%d/%m/%Y}) · לחיצה על משבצת מציגה את הפירוט שלה",
+            f"Planning a year ahead, from week {week} ({start:%d/%m/%Y}) · Select a tile to see its details",
         ),
         "tabs_label": L("תצוגות לוח הבקרה", "Dashboard views"),
         "tabs": [

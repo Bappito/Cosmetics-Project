@@ -16,7 +16,7 @@ The app is not deployed yet. It runs on a local computer at http://localhost:800
 - **Warehouses** — four tabs: raw materials, bulk, packaging, and ready material (finished products). Each shows stock, expiry dates, suppliers, catalog editing, physical count, and ERP import (SAP or Priority CSV/Excel exports). Each row shows its unit (kg, g or units).
 - **Stock summary** — totals by warehouse and by item type, plus a check that compares catalog balances with the sum of their active batches.
 - **Purchase orders** — two screens: **Purchase orders** (a read-only list of all orders, with search and a status filter) and **Purchase orders management** (edit, review, and receive an order into a warehouse).
-- **Purchase planning (MRP)** — works out what to buy from the eight-week plan. Suggestions are rounded to the minimum order quantity and can become draft POs.
+- **Purchase planning (MRP)** — works out what to buy from the production plan, over 8 weeks, 3 months, 6 months or a year. Suggestions are rounded to the minimum order quantity and can become draft POs.
 - **Product trees (BOM)** — one tree per product (per bulk). The tree has two branches: the bulk with its raw materials, and the packaging options, such as 100 ml, 500 ml and 1 L, each with its packaging items, stock and how many units can be filled. A new packaging option is added from the tree and starts with the bulk filled in. Behind the screen every option is still its own finished-product SKU, so stock, planning and prices stay separate per size. A finished product that is not made from exactly one bulk can still be opened; one with no bulk is listed apart. Amounts under one kilogram are shown in grams.
 - **Pack sizes** — packaging belongs to the finished product, not to the bulk. Make each size (for example 500 ml and 1 L of the same shampoo) its own finished product, with a tree that holds the bulk in grams plus its packaging.
 - **Production planning** — one page with three tabs: production line, packaging, and master work. The production line and packaging tabs hold the weekly plan and the form that reports a run; master work shows how many units can be made each week. Component stock and shortages are on the PRR board.
@@ -105,7 +105,7 @@ Permissions added after a group was created are not given to it automatically. C
 
 | Screen | URL | What it is for |
 | --- | --- | --- |
-| Dashboard | `/` | Opening page: five tiles that work as tabs (expired batches, batches expiring in 30 days, open purchase orders, what can be packed now, profit per finished product), each showing its table, and the plan start date. It opens on the expired batches when there are any. |
+| Dashboard | `/` | Opening page: five tiles that work as tabs (expired batches, batches expiring in 30 days, open purchase orders, what can be packed now, profit per finished product), each showing its table, and the week the plan starts in. It opens on the expired batches when there are any. |
 | Warehouses | `/inventory/` | Four tabs (raw materials, bulk, packaging, ready material): stock, expiry, suppliers, catalog editing, physical count and ERP import. |
 | Purchase orders | `/po-list/` | Read-only list of every order, with search and a status filter. |
 | Stock summary | `/stock-summary/` | Totals by warehouse and item type, and the check of catalog balances against batches. |
@@ -113,7 +113,7 @@ Permissions added after a group was created are not given to it automatically. C
 | Projects | `/projects/` | Projects linked to a finished product (demo data). |
 | Alternative SKUs | `/alt-skus/` | Replacement SKUs in priority order (demo data). |
 | Purchase orders management | `/purchase-orders/` | Edit PO rows and statuses, view arrival weeks, and receive an order into a warehouse. |
-| Purchase planning (MRP) | `/mrp/` | What to buy from the eight-week plan, rounded to the minimum order quantity. |
+| Purchase planning (MRP) | `/mrp/` | What to buy from the production plan over the chosen range, rounded to the minimum order quantity. |
 | Batches & traceability | `/batches/` | Batch balances and expiry, manual receipts, and consumption links. |
 | Product trees (BOM) | `/bom/` | Product list, tree pages and the tree editor. |
 | Production planning | `/production-planning/` | Tabs: 1. production line, 2. packaging, 3. master work. |
@@ -175,15 +175,18 @@ tests/                         Service tests (pytest)
 - Catalog item types are `RAW` (raw material), `BULK` (prepared formula), `PKG` (packaging) and `FG` (finished packaged product).
 - Weight is stored in grams; packaging and finished goods are stored in units. The UI can display weight in grams or kilograms. Purchase-order weights are always entered in grams.
 - BOM rows give the component quantities needed for one unit of the parent. For a bulk, weight components are grams per kg of bulk.
-- Planning covers eight weekly periods (`W1`–`W8`). The dates come from the plan start date stored in the database. The PRR shows each week's start date and marks the current week.
+- Production can be planned 53 weeks ahead: the current week and the year after it. Weeks start on Sunday and are numbered by the year (ISO 8601, read from the Monday): the week of 29/11/2026 is week 49.
+- The plan is stored by date, so a quantity stays on its week as time passes. The calculations start from the current week; weeks that have passed are kept in the database but not counted.
+- The PRR, the production and packaging plans and master work show eight weeks at a time. Choose the first week from the list, or move eight weeks back and forward.
+- The PRR status covers the eight weeks on screen; a later shortage is named under it, with a link to those weeks. The view export holds the eight weeks, the year export every week, and the shortage report every item that runs short anywhere in the plan.
 - FEFO means **First Expired, First Out**. Production and packaging consume active batches in expiry order and skip expired batches by default. Several batches of the same material can be used in one run.
 - For production and packaging, the output batch expiry is capped at the earliest expiry among the consumed component batches when that date is earlier.
 - Receiving a PO or recording a manual receipt creates or updates a batch and adjusts catalog stock.
-- A stock backup includes catalog, batches, batch consumption, stock movements, purchase orders, and product trees. A schedule backup includes the weekly schedule.
+- A stock backup includes catalog, batches, batch consumption, stock movements, purchase orders, and product trees. A schedule backup includes the whole weekly plan.
 - Every backup and every undo is also written to the change log.
 - Production and packaging runs are posted by `services/manufacturing.py`. The UI only collects inputs and shows messages.
 - The readiness rule for PRR: green when the stock on hand covers the need, yellow when a purchase order arrives in time, red when it is short even with every arrival.
-- Every purchase order that is not `Received` or `Cancelled` counts as an arrival, including `Draft` orders. An order dated before the plan start is counted in `W1`; an order after `W8` is not counted.
+- Every purchase order that is not `Received` or `Cancelled` counts as an arrival, including `Draft` orders. An order dated before the current week is counted in the current week; an order beyond the planning horizon is not counted.
 
 ## Reading the PRR board
 
@@ -203,7 +206,8 @@ The SQLite schema is created by [`cosmetics_erp/db/schema.py`](./cosmetics_erp/d
 
 - `Catalog` — SKUs, item types, balances, suppliers, pricing, SAP code and warehouse metadata.
 - `BOM` — parent/component relationships and per-product component requirements.
-- `WeeklySchedule` — planned quantities for `W1` through `W8`.
+- `PlanWeeks` — planned quantity per parent product and week (the Sunday that starts it).
+- `WeeklySchedule` — the older eight-column plan, moved into `PlanWeeks` once and no longer used.
 - `PurchaseOrders` — quantities, suppliers, dates, destination warehouses and statuses.
 - `Batches` — batch quantities, source, status and expiry.
 - `StockMovements` — warehouse movement history.
@@ -229,7 +233,7 @@ python manage.py load_sample_data
 
 - Four bulk formulas of 1,000 kg: jojoba hair wax, hyaluronic shampoo, hyaluronic hair mask and hand cream.
 - A finished product for each pack size, with its own tree: wax 100 ml, shampoo 500 ml and 1 L, mask 500 ml and 1 L, hand cream 100 ml.
-- Invented stock, suppliers and prices, an eight-week plan starting in the current week, and purchase orders that are late, due today, upcoming, draft, received and cancelled.
+- Invented stock, suppliers and prices, a plan for the eight weeks from the current one, and purchase orders that are late, due today, upcoming, draft, received and cancelled.
 
 **This replaces the catalog, product trees, plan, purchase orders, projects, alternative SKUs and shipments.** The command asks you to type `yes` (or pass `--yes`) and first saves a copy of the database next to it, ending in `.bak`. Hair-colour items are kept. Personal simulator scenarios are not changed, so any that point to old products need to be edited. The data is defined in [`cosmetics_erp/db/sample_formulas.py`](./cosmetics_erp/db/sample_formulas.py).
 
@@ -299,6 +303,15 @@ Notes:
 ## Database notes
 
 The database runs in WAL mode with a busy timeout, so a few users can read while one writes. Stock changes that do not come from production or packaging, such as physical counts and reconciliations, are logged as `ADJUST` movements and consumption.
+
+## PRR notes and wide tables
+
+On the PRR screen the Note column can be typed in (users with the PRR edit permission). A note is saved when
+you leave the field, and is kept for the item in both PRR views. Without a typed note the column shows the
+item's open purchase orders; they stay visible under a typed note.
+
+On screens 1100 pixels wide and more, the PRR boards and the wide editing tables fit the page without
+sideways scrolling.
 
 ## Look
 

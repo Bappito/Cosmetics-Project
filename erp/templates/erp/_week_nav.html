@@ -1,0 +1,13 @@
+{# Which eight weeks of the plan a screen shows. #}
+<form method="get" class="week-nav">
+  {% for key, value in window.keep %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+  {% if window.previous %}<a class="btn-ghost" href="{{ window.previous }}">{% if is_he %}8 שבועות קודמים{% else %}Previous 8 weeks{% endif %}</a>{% endif %}
+  <label>{% if is_he %}הצגה החל משבוע{% else %}Show from week{% endif %}
+    <select name="from" onchange="this.form.submit()">
+      {% for g in window.options %}<optgroup label="{{ g.month }}">{% for w in g.weeks %}<option value="{{ w.value }}"{% if w.selected %} selected{% endif %}>{{ w.name }}</option>{% endfor %}</optgroup>{% endfor %}
+    </select></label>
+  {% if window.next %}<a class="btn-ghost" href="{{ window.next }}">{% if is_he %}8 שבועות הבאים{% else %}Next 8 weeks{% endif %}</a>{% endif %}
+  {% if window.today %}<a class="btn-ghost" href="{{ window.today }}">{% if is_he %}חזרה לשבוע הנוכחי{% else %}Back to this week{% endif %}</a>{% endif %}
+  <noscript><button type="submit" class="btn-primary inline">{% if is_he %}הצג{% else %}Show{% endif %}</button></noscript>
+  <span class="week-range">{{ window.range }}</span>
+</form>

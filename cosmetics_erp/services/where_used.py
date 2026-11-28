@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-WEEKS = ["W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8"]
+from .planning import WEEKS
 WEIGHT_TYPES = ("RAW", "BULK")
 EPS = 1e-6
 
@@ -37,10 +37,10 @@ def compute_where_used(bom_rows: list[dict], incoming: dict) -> dict:
     """Week-by-week balance for every BOM row.
 
     bom_rows: dicts with component_sku, comp_type, req_qty_units, req_weight_grams,
-        avail_units, avail_grams and W1..W8 (planned parent quantity for that week).
+        avail_units, avail_grams and W1..Wn (planned parent quantity for that week; missing means none).
     incoming: {(sku, week): {"amt": base_units, "pos": [po_numbers]}} from InventoryService.get_incoming_map.
 
-    Returns {"cells": [[cell per week] per row], "final": {component_sku: cell for W8 of its last row}}.
+    Returns {"cells": [[cell per week] per row], "final": {component_sku: cell for the last week of its last row}}.
     Each cell holds before, used, after, is_ok, tot_used_all (all parents that week) and incoming.
     """
     running: dict[str, float] = {}
@@ -50,7 +50,7 @@ def compute_where_used(bom_rows: list[dict], incoming: dict) -> dict:
     weekly_total: dict[tuple[str, str], float] = defaultdict(float)
     for w in WEEKS:
         for row in bom_rows:
-            weekly_total[(row["component_sku"], w)] += float(row[w] or 0.0) * _per_unit(row)
+            weekly_total[(row["component_sku"], w)] += float(row.get(w) or 0.0) * _per_unit(row)
 
     cells: list[list[dict]] = [[] for _ in bom_rows]
     for w in WEEKS:
@@ -63,7 +63,7 @@ def compute_where_used(bom_rows: list[dict], incoming: dict) -> dict:
 
         for idx, row in enumerate(bom_rows):
             comp = row["component_sku"]
-            used = float(row[w] or 0.0) * _per_unit(row)
+            used = float(row.get(w) or 0.0) * _per_unit(row)
             before = running.get(comp, 0.0)
             after = before - used
             running[comp] = after
@@ -84,8 +84,8 @@ def compute_where_used(bom_rows: list[dict], incoming: dict) -> dict:
 
 
 def schedule_totals(schedule_rows: list[dict]) -> list[int]:
-    """Planned total per parent SKU over the eight weeks."""
-    return [int(sum(float(r[w] or 0) for w in WEEKS)) for r in schedule_rows]
+    """Planned total per parent SKU over the planning horizon."""
+    return [int(sum(float(r.get(w) or 0) for w in WEEKS)) for r in schedule_rows]
 
 
 READY = "green"      # stock on hand covers the need through this week

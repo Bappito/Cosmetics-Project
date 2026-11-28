@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from .where_used import WEEKS
+from .planning import WEEKS
 
 EPS = 1e-6
 
@@ -20,7 +20,7 @@ def simulate_master_work(catalog: pd.DataFrame, bom: pd.DataFrame, fg_rows: list
 
     catalog: sku, name, item_type, qty_units, weight_grams.
     bom: parent_sku, component_sku, comp_type, req_qty_units, req_weight_grams.
-    fg_rows: dicts with sku and W1..W8 (planned finished units).
+    fg_rows: dicts with sku and W1..Wn (planned finished units; missing means none).
     fmt_qty(value, is_weight) formats a base-unit amount for display.
 
     A cell holds planned, makeable, missing_fg, is_ok, shortages and arrivals.
@@ -46,7 +46,7 @@ def simulate_master_work(catalog: pd.DataFrame, bom: pd.DataFrame, fg_rows: list
 
         for fg in fg_rows:
             f_sku = fg["sku"]
-            planned = int(fg[w] or 0)
+            planned = int(fg.get(w) or 0)
             sub = bom_by_parent.get(f_sku, [])
 
             # Arrivals for the components of this product, and for the components of its bulks.

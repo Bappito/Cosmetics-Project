@@ -13,9 +13,9 @@ SCHEDULE_COLUMNS = ["parent_sku", *WEEKS]
 
 
 def scenario_schedule(lines: list[dict]) -> pd.DataFrame:
-    """lines: dicts with sku, week (1..8) and qty (in the product's base unit).
+    """lines: dicts with sku, week (position in the plan, 1 = this week) and qty (in the product's base unit).
 
-    Returns the schedule in the shape mrp_suggestions expects (one row per product, W1..W8).
+    Returns the schedule in the shape mrp_suggestions expects (one row per product, W1..Wn).
     """
     per_sku: dict[str, list[float]] = {}
     for line in lines:

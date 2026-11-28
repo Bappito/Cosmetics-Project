@@ -168,7 +168,7 @@ def _parse_catalog_post(page: Page, post) -> tuple[list[dict], list[str]]:
             stock_val = float(stock_text)
         except ValueError:
             stock_val = None
-        row = {f: post.get(f"{f}_{i}", "").strip() for f in CATALOG_FIELDS}
+        row = {f: " ".join(post.get(f"{f}_{i}", "").strip().splitlines()) for f in CATALOG_FIELDS}
         row.update({"sku": sku, "name": name, "item_type": item_type, "stock_val": stock_val})
         rows.append(row)
 

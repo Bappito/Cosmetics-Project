@@ -7,18 +7,22 @@ product that consumes a component, so the colours match the warehouse picture ev
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import datetime
 
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponseRedirect
+from django.http import HttpResponseRedirect, JsonResponse
 from django.urls import reverse
+from django.views.decorators.http import require_POST
 
 from cosmetics_erp.services.excel import BLUE, RED
-from cosmetics_erp.services.where_used import COVERED, IDLE, READY, SHORT, WEEKS, readiness
+from cosmetics_erp.services.planning import WEEKS
+from cosmetics_erp.services.schedule import planned_quantities
+from cosmetics_erp.services.where_used import COVERED, IDLE, READY, SHORT, readiness
 
 from .arrivals import arrivals_for_week, open_arrivals
 from .exports import excel_response
 from .page import Page
+from .weeks import WINDOW, week_name, week_start, window_for
 
 KINDS = {
     "production": ("BULK", "ייצור", "Production"),
@@ -35,6 +39,7 @@ STATUS_PILL = {
     SHORT: ("חסר", "Short", "pill-bad"),
     IDLE: ("ללא צורך", "Not needed", ""),
 }
+NOTE_MAX_LENGTH = 500
 CELL_CLASS = {READY: "prr-green", COVERED: "prr-yellow", SHORT: "prr-red", IDLE: "prr-none"}
 SEVERITY = [SHORT, COVERED, READY, IDLE]
 PRR_HEADERS_HE = ["מק\"ט", "פריט", "ספק", "שבוע", "סטטוס", "מלאי כולל משלוחים", "מלאי ללא משלוחים", "נדרש"]
@@ -46,18 +51,22 @@ def _bom_rows(page: Page) -> list[dict]:
         SELECT b.component_sku, c.name AS comp_name, c.item_type AS comp_type,
                b.parent_sku, p.name AS parent_name, p.item_type AS parent_type,
                b.req_qty_units, b.req_weight_grams,
-               c.qty_units AS avail_units, c.weight_grams AS avail_grams,
-               COALESCE(s.W1,0) AS W1, COALESCE(s.W2,0) AS W2, COALESCE(s.W3,0) AS W3, COALESCE(s.W4,0) AS W4,
-               COALESCE(s.W5,0) AS W5, COALESCE(s.W6,0) AS W6, COALESCE(s.W7,0) AS W7, COALESCE(s.W8,0) AS W8
+               c.qty_units AS avail_units, c.weight_grams AS avail_grams
         FROM BOM b
         JOIN Catalog p ON b.parent_sku = p.sku
         JOIN Catalog c ON b.component_sku = c.sku
-        LEFT JOIN WeeklySchedule s ON b.parent_sku = s.parent_sku
         ORDER BY b.component_sku, b.parent_sku
     """).fetchall()
     cols = ["component_sku", "comp_name", "comp_type", "parent_sku", "parent_name", "parent_type",
-            "req_qty_units", "req_weight_grams", "avail_units", "avail_grams", *WEEKS]
-    return [dict(zip(cols, r)) for r in rows]
+            "req_qty_units", "req_weight_grams", "avail_units", "avail_grams"]
+    planned = planned_quantities(page.conn, page.plan_start)
+    nothing = [0.0] * len(WEEKS)
+    out = []
+    for r in rows:
+        row = dict(zip(cols, r))
+        row.update(zip(WEEKS, planned.get(str(row["parent_sku"]), nothing)))
+        out.append(row)
+    return out
 
 
 def _supply_info(page: Page) -> dict:
@@ -80,9 +89,13 @@ def _open_pos(page: Page) -> dict:
     return out
 
 
-def _current_week(page: Page) -> int:
-    """Index of the plan week that contains today (outside 0-7 when the plan does not cover today)."""
-    return (date.today() - page.plan_start).days // 7
+def _auto_note(orders: list[str]) -> str:
+    return " · ".join(orders)
+
+
+def _typed_notes(page: Page) -> dict:
+    """Notes typed on this screen, by SKU."""
+    return dict(page.conn.execute("SELECT sku, note FROM PrrNotes").fetchall())
 
 
 def _kind_view(page: Page, kind: str):
@@ -92,6 +105,7 @@ def _kind_view(page: Page, kind: str):
     result = readiness(all_rows, page.inventory.get_incoming_map())
     supply = _supply_info(page)
     pos = _open_pos(page)
+    notes = _typed_notes(page)
     arrivals = open_arrivals(page)
 
     parents = defaultdict(list)
@@ -124,7 +138,6 @@ def _kind_view(page: Page, kind: str):
         row = all_rows[idx]
         is_w = row["comp_type"] in ("RAW", "BULK")
         weeks = []
-        current = _current_week(page)
         for w_i, cell in enumerate(result["cells"][idx]):
             inc = cell.get("incoming")
             arriving = float(inc["amt"]) if inc else 0.0
@@ -139,7 +152,7 @@ def _kind_view(page: Page, kind: str):
             now = [a for a in cards if a["kind"] == "now"]
             weeks.append({
                 **cell,
-                "current": w_i == current,
+                "current": w_i == 0,
                 "incoming_late": any(a["late"] for a in now),
                 "incoming_draft": bool(now) and all(a["draft"] for a in now),
                 "status": status,
@@ -155,9 +168,7 @@ def _kind_view(page: Page, kind: str):
                 "arrivals": cards,
                 "title": "",
             })
-        worst = min((w["status"] for w in weeks), key=SEVERITY.index)
         info = supply.get(sku, {"supplier": "", "alt_suppliers": "", "alt_skus": []})
-        pill_he, pill_en, pill_css = STATUS_PILL[worst]
         out.append({
             "sku": sku,
             "name": row["comp_name"],
@@ -166,23 +177,34 @@ def _kind_view(page: Page, kind: str):
             "alt": ", ".join([*info["alt_skus"], info["alt_suppliers"]]).strip(", "),
             "parents": parents.get(sku, []),
             "stock": page.fmt(float(row["avail_grams"] if is_w else row["avail_units"] or 0), is_w),
-            "pos": " · ".join(pos.get(sku, [])),
+            "pos": _auto_note(pos.get(sku, [])),
+            "note": notes.get(sku) or _auto_note(pos.get(sku, [])),
+            "note_typed": sku in notes,
             "weeks": weeks,
-            "worst": worst,
-            "status_label": pill_he if page.is_he else pill_en,
-            "status_css": pill_css,
         })
     return out, counts
 
 
-def _month_groups(weeks: list[dict]) -> list[dict]:
-    groups: list[dict] = []
-    for w in weeks:
-        if groups and groups[-1]["label"] == w["month"]:
-            groups[-1]["span"] += 1
-        else:
-            groups.append({"label": w["month"], "span": 1})
-    return groups
+def _worst(weeks: list[dict]) -> str:
+    return min((w["status"] for w in weeks), key=SEVERITY.index)
+
+
+def _in_window(page: Page, rows: list[dict], window: dict) -> list[dict]:
+    """Each row with the weeks on screen, their status, and the first shortage outside them."""
+    first = window["first"]
+    shown = []
+    for row in rows:
+        weeks = row["weeks"][first:first + WINDOW]
+        pill_he, pill_en, pill_css = STATUS_PILL[_worst(weeks)]
+        later = next((i for i in range(first + WINDOW, len(row["weeks"])) if row["weeks"][i]["status"] == SHORT), None)
+        short_later = None
+        if later is not None:
+            # The link opens the eight weeks that start with that shortage.
+            short_later = {"label": page.periods[later][2], "date": week_start(page, later).strftime("%d/%m/%y"),
+                           "from": week_start(page, later).isoformat()}
+        shown.append({**row, "weeks": weeks, "status_label": pill_he if page.is_he else pill_en,
+                      "status_css": pill_css, "short_later": short_later})
+    return shown
 
 
 def _filtered(page: Page, request, kind: str):
@@ -208,15 +230,14 @@ def prr(request):
     kind = _kind_from(request)
     with Page(request, "prr") as page:
         rows, counts = _filtered(page, request, kind)
+        window = window_for(page, request.GET)
+        rows = _in_window(page, rows, window)
         products = sorted({p["sku"] for r in rows for p in r["parents"]})
         names = dict(page.conn.execute("SELECT sku, name FROM Catalog").fetchall())
-        current = _current_week(page)
-        weeks = [
-            {"code": p[0], "month": p[1], "label": p[2], "current": i == current,
-             "date": (page.plan_start + timedelta(weeks=i)).strftime("%d/%m" if page.is_he else "%b %d")}
-            for i, p in enumerate(page.periods)
-        ]
-        base = f"?kind={kind}"
+        # The exports keep the search and product filter of the screen.
+        query = request.GET.copy()
+        query["kind"] = kind
+        base = f"?{query.urlencode()}"
         return page.render(
             "erp/prr.html",
             title=page.L("PRR — מוכנות פרויקט", "PRR — project readiness"),
@@ -234,12 +255,46 @@ def prr(request):
             rows=rows,
             counts=counts,
             q=request.GET.get("q", ""),
-            weeks=weeks,
-            month_groups=_month_groups(weeks),
+            window=window,
+            weeks=window["weeks"],
+            month_groups=window["month_groups"],
             legend=[(k, page.L(*v)) for k, v in LEGEND.items()],
+            can_edit_notes=request.user.has_perm("erp.edit_prr"),
+            note_max_length=NOTE_MAX_LENGTH,
             export_url=f"{reverse('prr_export')}{base}",
             short_export_url=f"{reverse('prr_export')}{base}&only=short",
+            year_export_url=f"{reverse('prr_export')}{base}&range=year",
         )
+
+
+@login_required
+@require_POST
+def prr_note(request):
+    """Save the note of one item. An empty note, or the automatic text, returns to the open orders."""
+    sku = request.POST.get("sku", "").strip()
+    note = request.POST.get("note", "").replace("\r\n", "\n").strip()
+    with Page(request, "prr", edit=True) as page:
+        if not page.conn.execute("SELECT 1 FROM Catalog WHERE sku = ?", (sku,)).fetchone():
+            return JsonResponse({"error": page.L("המק\"ט לא נמצא.", "SKU not found.")}, status=404)
+        if len(note) > NOTE_MAX_LENGTH:
+            return JsonResponse({"error": page.L(f"ההערה ארוכה מ-{NOTE_MAX_LENGTH} תווים.",
+                                                 f"The note is longer than {NOTE_MAX_LENGTH} characters.")}, status=400)
+        auto = _auto_note(_open_pos(page).get(sku, []))
+        typed = bool(note) and note != auto
+        if typed:
+            page.conn.execute(
+                "INSERT INTO PrrNotes (sku, note, updated_at, updated_by) VALUES (?,?,?,?) "
+                "ON CONFLICT(sku) DO UPDATE SET note = excluded.note, updated_at = excluded.updated_at, "
+                "updated_by = excluded.updated_by",
+                (sku, note, datetime.now().isoformat(timespec="seconds"), request.user.get_username()),
+            )
+            action = f"הערת PRR למק\"ט {sku}: {note}"
+        else:
+            page.conn.execute("DELETE FROM PrrNotes WHERE sku = ?", (sku,))
+            action = f"הערת PRR למק\"ט {sku} חזרה להזמנות הפתוחות"
+        page.backups.log_action("prr", action)
+        page.conn.commit()
+        return JsonResponse({"note": note if typed else auto, "auto": auto, "typed": typed})
 
 
 @login_required
@@ -250,17 +305,24 @@ def prr_packaging(request):
 
 @login_required
 def prr_export(request):
-    """Excel of the PRR view: one line per component and week. ?only=short keeps only the shortages."""
+    """Excel of the PRR: one line per component and week.
+
+    The view holds the eight weeks on screen; ?range=year every week of the plan; ?only=short the
+    components that run short in any week of the plan, with all of their weeks.
+    """
     kind = _kind_from(request)
     short_only = request.GET.get("only") == "short"
     with Page(request, "prr") as page:
         rows, _ = _filtered(page, request, kind)
         if short_only:
-            rows = [r for r in rows if r["worst"] == SHORT]
+            rows = [r for r in rows if _worst(r["weeks"]) == SHORT]
+        elif request.GET.get("range") != "year":
+            rows = _in_window(page, rows, window_for(page, request.GET))
         report = (page.L("PRR — דוח חוסרים", "PRR — shortage report") if short_only
                   else page.L("PRR — מוכנות פרויקט", "PRR — project readiness"))
+        names = {code: week_name(page, i) for i, code in enumerate(WEEKS)}
         lines = [
-            [r["sku"], r["name"], r["supplier"], w["week"], page.L(*STATUS_PILL[w["status"]][:2]),
+            [r["sku"], r["name"], r["supplier"], names[w["week"]], page.L(*STATUS_PILL[w["status"]][:2]),
              round(w["after"], 3), round(w["stock_only"], 3), round(w["used"], 3)]
             for r in rows for w in r["weeks"]
         ]

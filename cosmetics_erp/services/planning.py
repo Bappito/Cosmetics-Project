@@ -3,25 +3,16 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Callable, Sequence
 
-from ..config.constants import PLAN_START_OVERRIDE
+from ..config.constants import HORIZON_WEEKS, PLAN_START_OVERRIDE, week_of_year
 
 PLAN_START_KEY = "plan_start"
+# Positions in the plan: W1 is the current week.
+WEEKS = [f"W{i}" for i in range(1, HORIZON_WEEKS + 1)]
 
 
 def get_plan_start(conn) -> date:
-    """The stored start of the eight-week plan. The plan does not move on its own."""
-    row = conn.execute("SELECT value FROM Settings WHERE key = ?", (PLAN_START_KEY,)).fetchone()
-    if row:
-        return date.fromisoformat(row[0])
+    """The week the plan starts in: the current week. The plan itself is stored by date."""
     return current_plan_start()
-
-
-def set_plan_start(conn, value: date) -> None:
-    conn.execute(
-        "INSERT INTO Settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        (PLAN_START_KEY, value.isoformat()),
-    )
-    conn.commit()
 
 
 def current_plan_start(today: date | None = None) -> date:
@@ -58,7 +49,7 @@ class PlanningService:
         if delta < 0:
             return "W1"
         index = delta // 7
-        return f"W{index + 1}" if index < 8 else None
+        return f"W{index + 1}" if index < len(WEEKS) else None
 
     def eta_week_label(self, eta_str: object) -> str:
         eta_date = self.parse_date(eta_str)
@@ -66,7 +57,10 @@ class PlanningService:
             return self.translate("אין ETA תקין", "No valid ETA")
         week = self.eta_to_week(eta_str)
         if week is None:
-            return self.translate("מחוץ לטווח 8 השבועות", "Beyond W8")
-        suffix = self.translate(" (באיחור - נספר ב-W1)", " (overdue - counted in W1)") if eta_date < self.plan_start else ""
-        label = next(period[2] for period in self.periods if period[0] == week)
-        return f"{week} | {label}{suffix}"
+            return self.translate("מעבר לטווח התכנון", "Beyond the planning horizon")
+        suffix = self.translate(" (באיחור - נספר בשבוע הנוכחי)", " (overdue - counted in this week)") \
+            if eta_date < self.plan_start else ""
+        start = self.plan_start + timedelta(weeks=WEEKS.index(week))
+        number, year = week_of_year(start)[1], week_of_year(start)[0]
+        label = f"{self.translate('שבוע', 'Week')} {number}/{year}"
+        return f"{label} · {start:%d/%m}{suffix}"

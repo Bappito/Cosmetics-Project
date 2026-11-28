@@ -20,74 +20,71 @@ from cosmetics_erp.services.bom import (
 )
 from cosmetics_erp.services.manufacturing import plan_components, post_run
 from cosmetics_erp.services.master_work import simulate_master_work
-from cosmetics_erp.services.where_used import WEEKS
+from cosmetics_erp.services.planning import WEEKS
+from cosmetics_erp.services.schedule import load_schedule, set_week
 
 from .arrivals import arrivals_for_week, open_arrivals
 from .page import Page
-
-WEEK_COLS = WEEKS
+from .weeks import week_index, week_info, week_name, week_options, week_start, window_for
 PENDING_SCHEDULE = "schedule"
 BOM_NEW_ROWS = 3
 
 
 # Weekly plan
 
-def _ensure_schedule_rows(conn, skus: list[str]) -> None:
-    for sku in skus:
-        conn.execute("INSERT OR IGNORE INTO WeeklySchedule (parent_sku) VALUES (?)", (sku,))
-    conn.commit()
+def _schedule_frame(page: Page, item_type: str) -> pd.DataFrame:
+    return load_schedule(page.conn, page.plan_start, item_type)
 
 
-def _schedule_frame(conn, item_type: str) -> pd.DataFrame:
-    return pd.read_sql(f"""
-        SELECT c.sku || ' - ' || c.name AS parent_label, c.sku, c.name AS parent_name,
-               s.W1, s.W2, s.W3, s.W4, s.W5, s.W6, s.W7, s.W8
-        FROM WeeklySchedule s
-        JOIN Catalog c ON s.parent_sku = c.sku
-        WHERE c.item_type = '{item_type}'
-        ORDER BY c.sku
-    """, conn)
+def _qty_text(value) -> str:
+    """A planned quantity without needless decimals."""
+    return f"{float(value or 0):.3f}".rstrip("0").rstrip(".")
 
 
-def _schedule_post(page: Page, post, sched: pd.DataFrame, pending_name: str) -> None:
-    """Handle the full weekly-table review and confirm steps."""
+def _schedule_post(page: Page, post, item_type: str, pending_name: str) -> None:
+    """Handle the review and confirm steps of the weekly table."""
     L = page.L
     action = post.get("action")
     if action == "sched_review":
+        # The form names its weeks by date, so a week that passed while the page was open shifts nothing.
+        weeks = [(value, week_index(page, value)) for value in post.getlist("edit_week")]
+        weeks = [(value, index) for value, index in weeks if index is not None]
         rows, invalid = [], False
-        for i, r in enumerate(sched.to_dict("records")):
-            values = {}
-            for w in WEEK_COLS:
+        for r in _schedule_frame(page, item_type).to_dict("records"):
+            values, changed = {}, False
+            for value, index in weeks:
+                text = post.get(f"q_{value}_{r['sku']}")
+                if text is None:
+                    continue
                 try:
-                    v = float(post.get(f"{w}_{i}", "").replace(",", "."))
+                    qty = float(text.replace(",", "."))
                 except ValueError:
-                    v, invalid = None, True
-                    break
-                if v < 0:
+                    qty = -1
+                if not 0 <= qty < float("inf"):
                     invalid = True
-                values[w] = v
+                    break
+                values[value] = qty
+                changed = changed or abs(qty - float(r[WEEKS[index]] or 0)) > 1e-3
             if invalid:
                 break
-            if any(abs(values[w] - float(r[w] or 0)) > 1e-6 for w in WEEK_COLS):
-                rows.append({"sku": r["sku"], "parent_label": r["parent_label"], **values})
+            if changed:
+                rows.append({"sku": r["sku"], "parent_label": r["parent_label"], "values": values})
         if invalid:
             page.error(L("הכמויות חייבות להיות מספרים שאינם שליליים.", "Quantities must be valid non-negative numbers."))
             return
         if not rows:
             page.error(L("אין שינויים לשמירה.", "No changes to save."))
             return
-        page.set_pending(pending_name, rows)
+        page.set_pending(pending_name, {"weeks": [value for value, _ in weeks], "rows": rows})
     elif action == "sched_confirm":
-        rows = page.pending(pending_name)
-        if not rows or not post.get("confirmed"):
+        pending = page.pending(pending_name)
+        if not isinstance(pending, dict) or not post.get("confirmed"):
             page.error(L("יש לאשר את השינויים לפני השמירה.", "Confirm the changes before saving."))
             return
         page.push_backup("schedule", L("שמירת תוכנית שבועות", "Weekly plan save"))
-        for r in rows:
-            page.conn.execute(
-                "UPDATE WeeklySchedule SET W1=?,W2=?,W3=?,W4=?,W5=?,W6=?,W7=?,W8=? WHERE parent_sku=?",
-                (*[r[w] for w in WEEK_COLS], r["sku"]),
-            )
+        for r in pending["rows"]:
+            for value, qty in r["values"].items():
+                set_week(page.conn, r["sku"], date.fromisoformat(value), qty)
         page.conn.commit()
         page.clear_pending(pending_name)
         page.flash(L("התוכנית השבועית נשמרה.", "Weekly plan saved."))
@@ -99,79 +96,65 @@ def _plan_quick(page: Page, post) -> None:
     """Quick planner: set one parent's quantity for one week (backed up, so it can be undone)."""
     L = page.L
     sku = post.get("plan_sku", "")
-    week = post.get("plan_week", "")
-    if week not in WEEK_COLS:
+    index = week_index(page, post.get("plan_week", ""))
+    if index is None:
         page.error(L("בחר/י שבוע תקין.", "Choose a valid week."))
+        return
+    if not page.conn.execute("SELECT 1 FROM Catalog WHERE sku = ? AND item_type IN ('BULK', 'FG')", (sku,)).fetchone():
+        page.error(L("בחר/י מק\"ט אב.", "Choose a parent SKU."))
         return
     try:
         qty = float(post.get("plan_qty", "0").replace(",", "."))
     except ValueError:
         qty = -1
-    if qty < 0:
+    if not 0 <= qty < float("inf"):
         page.error(L("הכמות חייבת להיות מספר שאינו שלילי.", "The quantity must be a non-negative number."))
         return
-    page.push_backup("schedule", f"{L('תכנון', 'Plan')} {sku} {week}")
-    page.conn.execute(f"UPDATE WeeklySchedule SET {week} = ? WHERE parent_sku = ?", (qty, sku))
+    name = week_name(page, index)
+    page.push_backup("schedule", f"{L('תכנון', 'Plan')} {sku} · {name}")
+    set_week(page.conn, sku, week_start(page, index), qty)
     page.conn.commit()
-    page.flash(L(f"התכנון עודכן: {sku} · {week} = {qty:g}.", f"Plan updated: {sku} · {week} = {qty:g}."))
+    page.flash(L(f"התכנון עודכן: {sku} · {name} = {qty:g}.", f"Plan updated: {sku} · {name} = {qty:g}."))
 
 
-def _planner_context(page: Page, sched: pd.DataFrame, unit_label: str):
+def _planner_context(page: Page, sched: pd.DataFrame, unit_label: str, window: dict):
     options = []
     for r in sched.itertuples():
         options.append({"sku": r.sku, "label": r.parent_label})
     return {
         "options": options,
-        "weeks": [{"code": p[0], "label": p[2]} for p in page.periods],
+        "week_groups": week_options(page, window["first"]),
         "unit_label": unit_label,
     }
 
 
-def _weekly_table(sched: pd.DataFrame, unit_label: str):
-    rows = []
-    for i, r in enumerate(sched.to_dict("records")):
-        weeks = {w: r[w] for w in WEEK_COLS}
-        rows.append({
-            "index": i,
-            "sku": r["sku"],
-            "label": r["parent_label"],
-            "weeks": [{"code": w, "value": int(float(weeks[w] or 0))} for w in WEEK_COLS],
-            "total": int(sum(float(weeks[w] or 0) for w in WEEK_COLS)),
-        })
-    return rows
-
-
-def _month_groups(periods) -> list[dict]:
-    """Consecutive weeks that share a month, for the two-level header."""
-    groups: list[dict] = []
-    for p in periods:
-        if groups and groups[-1]["label"] == p[1]:
-            groups[-1]["span"] += 1
-        else:
-            groups.append({"label": p[1], "span": 1})
-    return groups
-
-
-def _sched_rows_for_display(sched: pd.DataFrame, parent_unit: str):
+def _weekly_table(sched: pd.DataFrame, window: dict):
+    """The planned quantities of the eight weeks on screen."""
     rows = []
     for r in sched.to_dict("records"):
-        weeks = [int(float(r[w] or 0)) for w in WEEK_COLS]
+        weeks = [{"value": week["value"], "qty": _qty_text(r[week["code"]])} for week in window["weeks"]]
         rows.append({
+            "sku": r["sku"],
             "label": r["parent_label"],
-            "weeks": [{"value": v, "unit": parent_unit} for v in weeks],
-            "total": f"{sum(weeks):,} {parent_unit}",
+            "weeks": [{**w, "zero": w["qty"] == "0"} for w in weeks],
+            "total": _qty_text(sum(float(r[week["code"]] or 0) for week in window["weeks"])),
         })
     return rows
 
 
-def _review_rows(rows):
-    """Changed schedule rows in the shape the template shows them."""
-    if not rows:
+def _review(page: Page, pending):
+    """Changed plan rows, waiting for confirmation, in the shape the template shows them."""
+    if not isinstance(pending, dict):
         return None
-    return [
-        {"label": r["parent_label"], "weeks": [{"code": w, "value": r[w]} for w in WEEK_COLS]}
-        for r in rows
-    ]
+    values = pending["weeks"]
+    headers = [week_info(page, i) for i in (week_index(page, v) for v in values) if i is not None]
+    return {
+        "weeks": headers,
+        "rows": [
+            {"label": r["parent_label"], "values": [_qty_text(r["values"].get(w["value"])) for w in headers]}
+            for r in pending["rows"]
+        ],
+    }
 
 
 def _parse_int(value: str, default: int) -> int:
@@ -313,7 +296,7 @@ def _simulator(request, screen: str, kind: str):
         if request.method == "POST":
             action = request.POST.get("action", "")
             if action.startswith("sched_"):
-                _schedule_post(page, request.POST, _schedule_frame(page.conn, "BULK" if kind == "production" else "FG"), f"{PENDING_SCHEDULE}_{screen}")
+                _schedule_post(page, request.POST, "BULK" if kind == "production" else "FG", f"{PENDING_SCHEDULE}_{screen}")
             elif action == "plan":
                 _plan_quick(page, request.POST)
             elif action == "run" and kind == "production":
@@ -342,21 +325,20 @@ def _simulator_get(page: Page, request, screen: str, kind: str):
             "קבע כמה יחידות מוצר סופי לארוז ולמתי. חוסרים בבלקים ובאריזות מוצגים במסך PRR.",
             "Set how many finished units to pack and when. Bulk and packaging shortages are shown on the PRR screen.",
         )
-    catalog_parents = pd.read_sql("SELECT sku FROM Catalog WHERE item_type = ?", page.conn, params=(parent_type,))
-    _ensure_schedule_rows(page.conn, list(catalog_parents["sku"]))
-    sched = _schedule_frame(page.conn, parent_type)
-    schedule_review = page.pending(f"{PENDING_SCHEDULE}_{screen}")
+    sched = _schedule_frame(page, parent_type)
+    window = window_for(page, request.GET)
     return page.render(
         "erp/simulator.html",
         title=title,
         subtitle=subtitle,
         screen_key=screen,
         kind=kind,
-        planner=_planner_context(page, sched, parent_unit),
-        weekly_table=_weekly_table(sched, parent_unit),
-        schedule_review=_review_rows(schedule_review),
-        weeks=[{"code": p[0], "month": p[1], "label": p[2]} for p in page.periods],
-        month_groups=_month_groups(page.periods),
+        planner=_planner_context(page, sched, parent_unit, window),
+        weekly_table=_weekly_table(sched, window),
+        schedule_review=_review(page, page.pending(f"{PENDING_SCHEDULE}_{screen}")),
+        window=window,
+        weeks=window["weeks"],
+        month_groups=window["month_groups"],
         runs=_run_context(page, kind),
         parent_unit=parent_unit,
         undo_info=page.last_backup("schedule"),
@@ -392,16 +374,15 @@ def master_work(request):
         with Page(request, "master_work", edit=True) as page:
             action = request.POST.get("action", "")
             if action.startswith("sched_"):
-                _schedule_post(page, request.POST, _schedule_frame(page.conn, "FG"), f"{PENDING_SCHEDULE}_master_work")
+                _schedule_post(page, request.POST, "FG", f"{PENDING_SCHEDULE}_master_work")
             elif action == "plan":
                 _plan_quick(page, request.POST)
-            return redirect("master_work")
+            return redirect(request.get_full_path())
 
     with Page(request, "master_work") as page:
         L = page.L
-        fg = pd.read_sql("SELECT sku FROM Catalog WHERE item_type = 'FG'", page.conn)
-        _ensure_schedule_rows(page.conn, list(fg["sku"]))
-        sched = _schedule_frame(page.conn, "FG")
+        sched = _schedule_frame(page, "FG")
+        window = window_for(page, request.GET)
         catalog = pd.read_sql("SELECT sku, name, item_type, qty_units, weight_grams FROM Catalog", page.conn)
         bom = pd.read_sql("SELECT * FROM BOM", page.conn)
         incoming = page.inventory.get_incoming_map()
@@ -414,8 +395,8 @@ def master_work(request):
         for r in sched.to_dict("records"):
             week_cells = []
             total_plan = total_make = 0
-            for w_idx, w in enumerate(WEEK_COLS):
-                cell = cells[(r["sku"], w)]
+            for w_idx in window["indexes"]:
+                cell = cells[(r["sku"], WEEKS[w_idx])]
                 total_plan += cell["planned"]
                 total_make += cell["makeable"]
                 week_cells.append({
@@ -423,7 +404,7 @@ def master_work(request):
                     "makeable": cell["makeable"],
                     "missing": cell["missing"],
                     "is_ok": cell["is_ok"],
-                    "title": page.periods[w_idx][2],
+                    "title": week_name(page, w_idx),
                     "shortages": cell["shortages"],
                     "arrivals": [
                         {**a, "dates": ", ".join(dict.fromkeys(
@@ -447,15 +428,17 @@ def master_work(request):
         return page.render(
             "erp/master_work.html",
             title=L("3. סימולטור עבודה מסכם", "3. Master work simulator"),
-            month_groups=_month_groups(page.periods),
+            month_groups=window["month_groups"],
+            window=window,
+            here=request.get_full_path(),
             subtitle=L(
                 "לכל מק\"ט אב מוצג כמה יחידות מתוכנן לייצר בכל שבוע, כמה אפשר להכין בפועל, ומתי יווצר חוסר. לחץ על תא שבועי כדי לראות מה חסר.",
                 "For each parent SKU: planned units per week, how many can actually be made, and when shortages occur. Open a weekly cell to see what is missing.",
             ),
-            planner=_planner_context(page, sched, page.u_label),
-            weeks=[{"code": p[0], "month": p[1], "label": p[2]} for p in page.periods],
+            planner=_planner_context(page, sched, page.u_label, window),
+            weeks=window["weeks"],
             rows=rows,
-            schedule_review=_review_rows(page.pending(f"{PENDING_SCHEDULE}_master_work")),
+            schedule_review=_review(page, page.pending(f"{PENDING_SCHEDULE}_master_work")),
             u_label=page.u_label,
         )
 
@@ -715,8 +698,6 @@ def _bom_save(page: Page, request):
             "INSERT INTO Catalog (sku, name, item_type, primary_warehouse) VALUES (?,?,?,?)",
             (parent_sku, parent_name, parent_type, "WH_BULK" if parent_type == "BULK" else "WH_FG"),
         )
-        if parent_type == "FG":
-            page.conn.execute("INSERT OR IGNORE INTO WeeklySchedule (parent_sku) VALUES (?)", (parent_sku,))
     page.conn.execute("DELETE FROM BOM WHERE parent_sku = ?", (parent_sku,))
     page.conn.executemany(
         "INSERT INTO BOM (parent_sku, component_sku, comp_type, req_qty_units, req_weight_grams) VALUES (?,?,?,?,?)",

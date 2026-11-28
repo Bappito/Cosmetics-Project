@@ -27,6 +27,7 @@ urlpatterns = [
     path("audit/", operations.audit, name="audit"),
     path("prr/", readiness.prr, name="prr"),
     path("prr/export/", readiness.prr_export, name="prr_export"),
+    path("prr/note/", readiness.prr_note, name="prr_note"),
     path("prr-packaging/", readiness.prr_packaging, name="prr_packaging"),
     path("undo/<str:screen>/<str:scope>/", operations.undo, name="undo"),
     path("settings/language/<str:lang>/", operations.set_language, name="set_language"),

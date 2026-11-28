@@ -1,4 +1,4 @@
-"""Purchase orders (edit and receive) and the eight-week purchase planning (MRP)."""
+"""Purchase orders (edit and receive) and purchase planning (MRP) over the production plan."""
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
@@ -12,9 +12,11 @@ from cosmetics_erp.formatting import format_date
 from cosmetics_erp.services.change_review import summarize_editor_changes
 from cosmetics_erp.services.excel import CONTENT_TYPE
 from cosmetics_erp.services.mrp import monthly_summary, mrp_suggestions, week_starts, weekly_excel_bytes
-from cosmetics_erp.services.planning import get_plan_start
+from cosmetics_erp.services.planning import WEEKS
+from cosmetics_erp.services.schedule import load_schedule
 
 from .page import Page
+from .weeks import week_name
 
 PO_STATUSES = ("Draft", "In Transit", "Confirmed", "Received", "Cancelled")
 CLOSED = ("Received", "Cancelled")
@@ -357,13 +359,27 @@ def po_list(request):
 
 # MRP
 
-def _mrp_inputs(page: Page):
+# How far ahead the purchase suggestions look: (weeks, Hebrew, English).
+MRP_RANGES = (
+    (8, "8 שבועות", "8 weeks"),
+    (13, "3 חודשים", "3 months"),
+    (26, "חצי שנה", "6 months"),
+    (len(WEEKS), "שנה", "A year"),
+)
+
+
+def _mrp_range(value) -> int:
+    allowed = [weeks for weeks, _, _ in MRP_RANGES]
+    return int(value) if str(value).isdigit() and int(value) in allowed else allowed[-1]
+
+
+def _mrp_inputs(page: Page, weeks: int):
     catalog = pd.read_sql(
         "SELECT sku, name, item_type, qty_units, weight_grams, min_order_qty, main_supplier, primary_warehouse FROM Catalog",
         page.conn,
     )
     bom = pd.read_sql("SELECT parent_sku, component_sku, req_qty_units, req_weight_grams FROM BOM", page.conn)
-    schedule = pd.read_sql("SELECT parent_sku, W1, W2, W3, W4, W5, W6, W7, W8 FROM WeeklySchedule", page.conn)
+    schedule = load_schedule(page.conn, page.plan_start)
     po_rows = pd.read_sql(
         "SELECT po.po_number, po.sku, po.order_qty_units, po.order_weight_grams, po.eta_date, c.item_type "
         "FROM PurchaseOrders po LEFT JOIN Catalog c ON po.sku = c.sku WHERE po.status NOT IN ('Received', 'Cancelled')",
@@ -375,6 +391,7 @@ def _mrp_inputs(page: Page):
     ]
     po_rows["week"] = po_rows["eta_date"].map(page.planning.eta_to_week)
     suggestions = mrp_suggestions(catalog, bom, schedule, po_rows)
+    suggestions = suggestions[suggestions["need_week"].isin(WEEKS[:weeks])].reset_index(drop=True)
     return catalog, suggestions
 
 
@@ -385,7 +402,7 @@ MRP_HEADERS_EN = ["SKU", "Item", "Type", "Week", "Week start", "Week end", "Mont
 @login_required
 def mrp_export(request):
     with Page(request, "mrp") as page:
-        _catalog, suggestions = _mrp_inputs(page)
+        _catalog, suggestions = _mrp_inputs(page, _mrp_range(request.GET.get("weeks", "")))
         headers = MRP_HEADERS_HE if page.is_he else MRP_HEADERS_EN
         title = page.L("תכנון רכש (MRP) — פירוט שבועי", "Purchase planning (MRP) — weekly detail")
         data = weekly_excel_bytes(suggestions, page.plan_start, headers, title=title, rtl=page.is_he)
@@ -401,7 +418,8 @@ def mrp(request):
             if request.POST.get("action") != "create" or not request.POST.get("confirmed"):
                 page.error(page.L("יש לאשר את היצירה לפני יצירת ההזמנות.", "Confirm before creating draft orders."))
                 return redirect("mrp")
-            catalog, suggestions = _mrp_inputs(page)
+            weeks = _mrp_range(request.POST.get("weeks", ""))
+            catalog, suggestions = _mrp_inputs(page, weeks)
             if suggestions.empty:
                 page.error(page.L("אין הצעות לרכש.", "No suggestions to order."))
                 return redirect("mrp")
@@ -428,7 +446,8 @@ def mrp(request):
         return redirect("mrp")
 
     with Page(request, "mrp") as page:
-        catalog, suggestions = _mrp_inputs(page)
+        weeks = _mrp_range(request.GET.get("weeks", ""))
+        catalog, suggestions = _mrp_inputs(page, weeks)
         table = []
         if not suggestions.empty:
             summary = monthly_summary(suggestions, page.plan_start).copy()
@@ -447,10 +466,14 @@ def mrp(request):
             "erp/mrp.html",
             title=page.L("תכנון רכש (MRP)", "Purchase planning (MRP)"),
             subtitle=page.L(
-                "מחשב מה צריך לקנות לפי תוכנית 8 השבועות, המלאי הנוכחי, ההזמנות הפתוחות וה-BOM. ההצעות מעוגלות לכמות ההזמנה המינימלית (MOQ).",
-                "Works out what to buy from the 8-week plan, current stock, open purchase orders, and the BOM. Suggestions are rounded up to the minimum order quantity (MOQ).",
+                "מחשב מה צריך לקנות לפי תוכנית הייצור, המלאי הנוכחי, ההזמנות הפתוחות וה-BOM. ההצעות מעוגלות לכמות ההזמנה המינימלית (MOQ).",
+                "Works out what to buy from the production plan, current stock, open purchase orders, and the BOM. Suggestions are rounded up to the minimum order quantity (MOQ).",
             ),
             table=table,
             has_suggestions=not suggestions.empty,
             drafts_count=drafts_count,
+            weeks=weeks,
+            ranges=[{"value": value, "label": page.L(he, en), "active": value == weeks} for value, he, en in MRP_RANGES],
+            range_label=next(page.L(he, en) for value, he, en in MRP_RANGES if value == weeks),
+            range_end=week_name(page, weeks - 1),
         )

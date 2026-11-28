@@ -102,6 +102,6 @@ def test_weekly_excel_keeps_week_detail(tmp_path):
     back = pd.read_excel(BytesIO(data))
     assert list(back.columns) == headers
     row = back.iloc[0]
-    assert row["Week"] == "W3"
+    assert row["Week"] == "50/2026"  # the week of the year it starts in
     assert row["Week start"] == pd.Timestamp("2026-12-06")  # a real Excel date, so it sorts
     assert row["Unit"] == "g"
