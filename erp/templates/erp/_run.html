@@ -1,0 +1,149 @@
+{# A production or packaging run: its details, then the lots to take from, then the review. #}
+{% load static %}
+<section class="block" id="run">
+  {% if kind == "production" %}
+  <h2>{% if is_he %}דיווח ייצור בקו והעברת החומר המוכן למחסן בלקים{% else %}Report production & transfer ready bulk{% endif %}</h2>
+  {% else %}
+  <h2>{% if is_he %}ביצוע פעולת מילוי ואריזה (גריעה ממחסן בלקים וממחסן אריזות){% else %}Execute filling & packaging{% endif %}</h2>
+  {% endif %}
+
+  {% if runs.done %}
+  <div class="notice info">{% if is_he %}אצווה {{ runs.done.batch }} (מק"ט {{ runs.done.sku }}) נשמרה.{% else %}Lot {{ runs.done.batch }} (SKU {{ runs.done.sku }}) was saved.{% endif %} <a href="{{ runs.done.url }}">{% if is_he %}ממה היא הוכנה{% else %}See what it was made from{% endif %}</a></div>
+  {% endif %}
+
+  {% if not runs.step %}
+  <form method="post" action="{{ here }}" class="card stack">
+    {% csrf_token %}<input type="hidden" name="action" value="run">
+    <div class="grid-3">
+      {% if kind == "production" %}
+      <label>{% if is_he %}בלק לייצור{% else %}Bulk to produce{% endif %}
+        <select name="bulk_sku">{% for p in runs.products %}<option value="{{ p.sku }}">{{ p.sku }} - {{ p.name }}</option>{% endfor %}</select></label>
+      <label>{% if is_he %}כמות לייצור (ק"ג){% else %}Production quantity (kg){% endif %}
+        <span class="qty-wrap"><input name="kg" value="10" inputmode="decimal"><span class="qty-unit">{% if is_he %}ק"ג{% else %}kg{% endif %}</span></span></label>
+      {% else %}
+      <label>{% if is_he %}מוצר סופי לאריזה{% else %}Finished product to pack{% endif %}
+        <select name="fg_sku">{% for p in runs.products %}<option value="{{ p.sku }}">{{ p.sku }} - {{ p.name }}</option>{% endfor %}</select></label>
+      <label>{% if is_he %}כמות לאריזה (יחידות){% else %}Packing quantity (units){% endif %}
+        <span class="qty-wrap"><input name="units" value="100" inputmode="numeric"><span class="qty-unit">{% if is_he %}יח'{% else %}units{% endif %}</span></span></label>
+      {% endif %}
+      <label>{% if is_he %}מספר אצווה (Batch #){% else %}Batch number{% endif %}
+        <input name="batch" placeholder="{% if is_he %}ריק = מספור אוטומטי{% else %}blank = automatic{% endif %}"></label>
+      <label>{% if is_he %}תאריך תפוגה{% else %}Expiry date{% endif %}
+        <input type="date" name="expiry" value="{{ runs.default_expiry }}"></label>
+    </div>
+    <div class="actions"><button type="submit" class="btn-primary">{% if is_he %}המשך לבחירת אצוות{% else %}Continue to lot selection{% endif %}</button></div>
+  </form>
+
+  {% else %}
+  <ol class="run-steps">
+    <li class="done">{% if is_he %}פרטי הפעולה{% else %}Run details{% endif %}</li>
+    <li{% if runs.step == "lots" %} class="current" aria-current="step"{% else %} class="done"{% endif %}>{% if is_he %}בחירת אצוות{% else %}Choose lots{% endif %}</li>
+    <li{% if runs.step == "review" %} class="current" aria-current="step"{% endif %}>{% if is_he %}בדיקה ואישור{% else %}Review and confirm{% endif %}</li>
+  </ol>
+  <dl class="run-summary">
+    <div><dt>{% if is_he %}מוצר{% else %}Product{% endif %}</dt><dd>{{ runs.sku }} · {{ runs.name }}</dd></div>
+    <div><dt>{% if is_he %}כמות{% else %}Quantity{% endif %}</dt><dd>{{ runs.quantity_text|safe }}</dd></div>
+    <div><dt>{% if is_he %}אצוות המוצר{% else %}Output lot{% endif %}</dt><dd>{{ runs.batch }}</dd></div>
+    <div><dt>{% if is_he %}תפוגה{% else %}Expiry{% endif %}</dt><dd>{{ runs.expiry_text }}</dd></div>
+  </dl>
+
+  {% if runs.step == "lots" %}
+  <form method="post" action="{{ here }}" class="run-lots">
+    {% csrf_token %}
+    <input type="hidden" name="unit" value="{{ unit }}">
+    {# The Enter key reviews the run, whatever buttons come first. #}
+    <button type="submit" name="action" value="run_review" class="default-submit" tabindex="-1" aria-hidden="true"></button>
+    <p class="muted small">{% if is_he %}הכמויות הוצעו לפי FEFO (הקרוב לתפוגה ראשון). אפשר לשנות אותן ולפצל בין אצוות.{% else %}The amounts are suggested by FEFO (first to expire first). Change them or split them between lots.{% endif %}</p>
+    {% for c in runs.components %}
+    <div class="card lot-group{% if c.differs %} is-off{% endif %}" data-need="{{ c.need_value }}" data-unit="{{ c.unit }}"{% if c.extra %} data-extra{% endif %}>
+      <div class="lot-head">
+        <h3><span class="type-badge type-{{ c.type|lower }}">{{ c.type }}</span> {{ c.sku }} · {{ c.name }}</h3>
+        <p>
+          {% if c.extra %}<span>{% if is_he %}חומר נוסף{% else %}Added material{% endif %}</span>
+          {% else %}<span>{% if is_he %}לפי עץ המוצר:{% else %}Formula:{% endif %} <b>{{ c.need_text|safe }}</b></span>{% endif %}
+          <span class="lot-chosen">{% if is_he %}נבחר:{% else %}Chosen:{% endif %} <b data-chosen>{{ c.chosen_text|safe }}</b></span>
+          {% if c.extra %}<button type="submit" name="action" value="run_drop:{{ c.sku }}" class="btn-ghost">{% if is_he %}הסרה{% else %}Remove{% endif %}</button>{% endif %}
+        </p>
+      </div>
+      {% if c.short_text %}<p class="lot-short">{% if is_he %}חסרים {{ c.short_text }} במלאי תקף (לא פג תוקף).{% else %}Short {{ c.short_text }} of valid stock (not expired).{% endif %}</p>{% endif %}
+      {% if c.lots %}
+      <div class="lot-wrap"><table class="lot-table">
+        <thead><tr>
+          <th>{% if is_he %}אצווה{% else %}Lot{% endif %}</th><th>{% if is_he %}אצוות ספק{% else %}Supplier lot{% endif %}</th>
+          <th>{% if is_he %}תפוגה{% else %}Expiry{% endif %}</th><th>{% if is_he %}במלאי{% else %}In stock{% endif %}</th>
+          <th>{% if is_he %}כמות לקחת ({{ c.unit }}){% else %}Take ({{ c.unit }}){% endif %}</th>
+        </tr></thead>
+        <tbody>
+        {% for lot in c.lots %}
+          <tr{% if lot.expired %} class="is-expired"{% endif %}>
+            <th scope="row">{{ lot.batch_no }}</th><td data-label="{% if is_he %}אצוות ספק{% else %}Supplier lot{% endif %}">{{ lot.supplier_lot|default:"—" }}</td>
+            <td data-label="{% if is_he %}תפוגה{% else %}Expiry{% endif %}">{% if lot.expired %}<span class="exp-badge-bad">{{ lot.expiry_text }} · {% if is_he %}פג תוקף{% else %}Expired{% endif %}</span>{% else %}{{ lot.expiry_text|default:"—" }}{% endif %}</td>
+            <td data-label="{% if is_he %}במלאי{% else %}In stock{% endif %}">{{ lot.have_text|safe }}</td>
+            <td data-label="{% if is_he %}כמות לקחת ({{ c.unit }}){% else %}Take ({{ c.unit }}){% endif %}"><input name="lot_{{ lot.batch_id }}" value="{{ lot.value }}" inputmode="decimal"{% if lot.expired %} disabled{% endif %} aria-label="{% if is_he %}כמות מאצווה {{ lot.batch_no }}{% else %}Amount from lot {{ lot.batch_no }}{% endif %}"></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+      {% else %}
+      <p class="muted">{% if is_he %}אין אצוות עם מלאי לפריט הזה.{% else %}No lot of this item has stock.{% endif %}</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+
+    {% if runs.extra_options %}
+    <div class="lot-add">
+      <label>{% if is_he %}הוספת חומר שאינו בעץ המוצר{% else %}Add a material that is not in the formula{% endif %}
+        <select name="extra_sku"><option value="">{% if is_he %}בחר/י חומר...{% else %}Choose a material...{% endif %}</option>{% for o in runs.extra_options %}<option value="{{ o.sku }}">{{ o.sku }} - {{ o.name }}</option>{% endfor %}</select></label>
+      <button type="submit" name="action" value="run_add" class="btn-ghost">{% if is_he %}הוספה{% else %}Add{% endif %}</button>
+    </div>
+    {% endif %}
+    <div class="actions">
+      <button type="submit" name="action" value="run_review" class="btn-primary">{% if is_he %}בדיקה{% else %}Review{% endif %}</button>
+      <button type="submit" name="action" value="run_cancel" class="btn-ghost">{% if is_he %}בטל{% else %}Cancel{% endif %}</button>
+    </div>
+  </form>
+
+  {% else %}
+  {% if runs.capped %}<div class="notice warning">{% if is_he %}התפוגה הוגבלה לתפוגה המוקדמת ביותר של האצוות שנבחרו.{% else %}The expiry is capped at the earliest expiry of the chosen lots.{% endif %}</div>{% endif %}
+  {% if runs.differences %}
+  <div class="notice warning">
+    <b>{% if is_he %}הכמויות שונות מעץ המוצר:{% else %}The amounts differ from the formula:{% endif %}</b>
+    <ul>{% for d in runs.differences %}<li>{{ d.sku }}: {% if is_he %}נבחרו {{ d.chosen }}, לפי העץ {{ d.need }}{% else %}{{ d.chosen }} chosen, {{ d.need }} in the formula{% endif %}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+  <div class="lot-wrap card"><table class="lot-table">
+    <thead><tr>
+      <th>{% if is_he %}רכיב{% else %}Component{% endif %}</th><th>{% if is_he %}אצווה{% else %}Lot{% endif %}</th>
+      <th>{% if is_he %}אצוות ספק{% else %}Supplier lot{% endif %}</th><th>{% if is_he %}תפוגה{% else %}Expiry{% endif %}</th>
+      <th>{% if is_he %}נלקח{% else %}Taken{% endif %}</th><th>{% if is_he %}יישאר{% else %}Left after{% endif %}</th>
+    </tr></thead>
+    <tbody>
+    {% for c in runs.used %}{% for lot in c.lots %}
+      <tr><th scope="row">{{ c.sku }} · {{ c.name }}{% if c.extra %} <span class="muted small">({% if is_he %}חומר נוסף{% else %}added{% endif %})</span>{% endif %}</th>
+        <td data-label="{% if is_he %}אצווה{% else %}Lot{% endif %}">{{ lot.batch_no }}</td><td data-label="{% if is_he %}אצוות ספק{% else %}Supplier lot{% endif %}">{{ lot.supplier_lot|default:"—" }}</td><td data-label="{% if is_he %}תפוגה{% else %}Expiry{% endif %}">{{ lot.expiry_text|default:"—" }}</td>
+        <td data-label="{% if is_he %}נלקח{% else %}Taken{% endif %}"><b>{{ lot.amount_text|safe }}</b></td><td data-label="{% if is_he %}יישאר{% else %}Left after{% endif %}">{{ lot.left_text|safe }}</td></tr>
+    {% endfor %}{% endfor %}
+    </tbody>
+  </table></div>
+  <form method="post" action="{{ here }}" class="stack">
+    {% csrf_token %}<input type="hidden" name="token" value="{{ runs.token }}">
+    <label>{% if is_he %}הערה לפעולה (לא חובה){% else %}Note on this run (optional){% endif %}
+      <input name="note" maxlength="500"></label>
+    <label class="check"><input type="checkbox" name="confirmed" value="1" required> {% if is_he %}בדקתי את האצוות והכמויות ואני מאשר/ת לעדכן את המלאי.{% else %}I checked the lots and amounts and confirm the stock update.{% endif %}</label>
+    <div class="actions">
+      <button type="submit" name="action" value="run_confirm" class="btn-primary">{% if kind == "production" %}{% if is_he %}ייצר בלק עכשיו{% else %}Produce bulk{% endif %}{% else %}{% if is_he %}בצע אריזה{% else %}Pack product{% endif %}{% endif %}</button>
+      <button type="submit" name="action" value="run_edit" class="btn-ghost" formnovalidate>{% if is_he %}חזרה לבחירת אצוות{% else %}Back to the lots{% endif %}</button>
+      <button type="submit" name="action" value="run_cancel" class="btn-ghost" formnovalidate>{% if is_he %}בטל{% else %}Cancel{% endif %}</button>
+    </div>
+  </form>
+  {% endif %}
+  {% endif %}
+
+  {% if stock_undo_info %}
+  <form method="post" action="{% url 'undo' screen_name 'stock' %}" class="inline-form">
+    {% csrf_token %}<input type="hidden" name="next" value="{{ here }}">
+    <button type="submit" class="btn-ghost">{% if is_he %}בטל פעולה אחרונה: {{ stock_undo_info.1 }}{% else %}Undo last: {{ stock_undo_info.1 }}{% endif %}</button>
+  </form>
+  {% endif %}
+</section>
+{% if runs.step == "lots" %}<script src="{% static 'erp/lot-picker.js' %}?v=1" defer></script>{% endif %}

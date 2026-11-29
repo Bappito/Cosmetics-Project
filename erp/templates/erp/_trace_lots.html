@@ -1,0 +1,12 @@
+<div class="table-wrap"><table>
+  <thead><tr>
+    <th>{% if is_he %}אצווה{% else %}Lot{% endif %}</th><th>{% if is_he %}מק"ט{% else %}SKU{% endif %}</th><th>{% if is_he %}פריט{% else %}Item{% endif %}</th>
+    <th>{% if is_he %}סוג{% else %}Type{% endif %}</th><th>{% if is_he %}אצוות ספק{% else %}Supplier lot{% endif %}</th><th>{% if is_he %}ספק{% else %}Supplier{% endif %}</th>
+    <th>{% if is_he %}תפוגה{% else %}Expiry{% endif %}</th><th>{% if is_he %}יתרה במלאי{% else %}In stock{% endif %}</th>
+  </tr></thead>
+  <tbody>
+  {% for x in lots %}
+    <tr><td>{% if x.url %}<a href="{{ x.url }}">{{ x.batch_no }}</a>{% else %}{{ x.batch_no }}{% endif %}</td><td>{{ x.sku }}</td><td>{{ x.name }}</td><td><span class="type-badge type-{{ x.type|lower }}">{{ x.type|default:"?" }}</span></td><td>{% if x.supplier_lot %}{{ x.supplier_lot }}{% elif x.no_supplier_lot %}<span class="no-lot">{% if is_he %}ללא אצוות ספק{% else %}No supplier lot{% endif %}</span>{% else %}—{% endif %}</td><td>{{ x.supplier|default:"—" }}</td><td>{{ x.expiry_text|default:"—" }}</td><td>{{ x.remaining_text|safe }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>

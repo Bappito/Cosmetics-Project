@@ -101,7 +101,7 @@
   {% if receipt_view %}
     {% if receipt %}
       <div class="notice warning">
-        {% if is_he %}קבלה לסקירה: {{ receipt.po_number }} · {{ receipt.sku }} · אצווה {{ receipt.batch }} · תפוגה {{ receipt.expiry|default:"ללא" }}{% else %}Receipt preview: {{ receipt.po_number }} · {{ receipt.sku }} · batch {{ receipt.batch }} · expiry {{ receipt.expiry|default:"none" }}{% endif %}
+        {% if is_he %}קבלה לסקירה: {{ receipt.po_number }} · {{ receipt.sku }} · אצווה {{ receipt.batch }}{% if receipt.supplier_lot %} · אצוות ספק {{ receipt.supplier_lot }}{% endif %} · תפוגה {{ receipt.expiry|default:"ללא" }}{% else %}Receipt preview: {{ receipt.po_number }} · {{ receipt.sku }} · batch {{ receipt.batch }}{% if receipt.supplier_lot %} · supplier lot {{ receipt.supplier_lot }}{% endif %} · expiry {{ receipt.expiry|default:"none" }}{% endif %}
       </div>
       <form method="post" action="?" class="stack">
         {% csrf_token %}
@@ -123,8 +123,10 @@
           <input type="hidden" name="action" value="receipt_review">
           <input type="hidden" name="po_number" value="{{ receipt_view.po_number }}">
           <div class="grid-3">
-            <label>{% if is_he %}מספר אצווה (Batch #) מהספק{% else %}Supplier batch number{% endif %}
+            <label>{% if is_he %}מספר אצווה (Batch #){% else %}Batch number{% endif %}
               <input name="batch" value="{{ receipt_view.default_batch }}"></label>
+            <label>{% if is_he %}מספר אצווה של הספק (לא חובה){% else %}Supplier lot (optional){% endif %}
+              <input name="supplier_lot" maxlength="60"></label>
             <label>{% if is_he %}תאריך תפוגה{% else %}Expiry date{% endif %}
               <input type="date" name="expiry" value="{{ receipt_view.default_expiry }}"></label>
             <label class="check"><input type="checkbox" name="no_expiry" value="1"{% if receipt_view.no_expiry_default %} checked{% endif %}> {% if is_he %}ללא תפוגה{% else %}No expiry{% endif %}</label>

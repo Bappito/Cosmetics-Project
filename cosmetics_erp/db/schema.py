@@ -11,6 +11,9 @@ def _demo_reset_done(c) -> bool:
 
 def init_db(conn: sqlite3.Connection):
     """Create the tables and the demo data if they are missing. Safe to run on every start."""
+    from cosmetics_erp.db.traceability import backup_before_upgrade, migrate_traceability
+
+    backup_before_upgrade(conn)  # before anything changes an existing database
     c = conn.cursor()
 
     c.execute("""CREATE TABLE IF NOT EXISTS Catalog (
@@ -229,4 +232,5 @@ def init_db(conn: sqlite3.Connection):
 
     stored = c.execute("SELECT value FROM Settings WHERE key = ?", (PLAN_START_KEY,)).fetchone()
     migrate_week_columns(conn, date.fromisoformat(stored[0]))
+    migrate_traceability(conn)
     # The connection is shared across reruns (see db/connection.py), so it must not be closed here.

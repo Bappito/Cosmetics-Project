@@ -6,12 +6,14 @@ product that consumes a component, so the colours match the warehouse picture ev
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import datetime
 
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponseRedirect, JsonResponse
+from django.http import HttpResponseRedirect, JsonResponse, QueryDict
 from django.urls import reverse
+from django.utils.http import urlencode
 from django.views.decorators.http import require_POST
 
 from cosmetics_erp.services.excel import BLUE, RED
@@ -207,15 +209,84 @@ def _in_window(page: Page, rows: list[dict], window: dict) -> list[dict]:
     return shown
 
 
+def _products_by_kind(page: Page) -> dict[str, dict[str, str]]:
+    """{kind: {sku: name}} of the products that have a formula, for each tab."""
+    out = {}
+    for kind, (parent_type, *_labels) in KINDS.items():
+        found = page.conn.execute(
+            "SELECT DISTINCT p.sku, p.name FROM BOM b JOIN Catalog p ON b.parent_sku = p.sku "
+            "WHERE p.item_type = ? ORDER BY p.sku", (parent_type,)).fetchall()
+        out[kind] = {str(sku): name or "" for sku, name in found}
+    return out
+
+
+def _chosen_products(request, known: dict[str, str]) -> tuple[list[str], list[str]]:
+    """The product SKUs typed into the filter, in the order added, and the entries that match none.
+
+    One entry may hold several SKUs, separated by commas or spaces.
+    """
+    by_key = {sku.casefold(): sku for sku in known}
+    chosen: list[str] = []
+    unknown: list[str] = []
+    for value in request.GET.getlist("product"):
+        value = value.strip()
+        parts = [value] if value.casefold() in by_key else [p for p in re.split(r"[,;\s]+", value) if p]
+        for part in parts:
+            sku = by_key.get(part.casefold())
+            if sku is None:
+                unknown.append(part)
+            elif sku not in chosen:
+                chosen.append(sku)
+    return chosen, unknown
+
+
+def _focused(request, chosen: list[str]) -> str:
+    """The product clicked in the plan table, which narrows the components under it to its own."""
+    focus = request.GET.get("focus", "")
+    return focus if len(chosen) > 1 and focus in chosen else ""
+
+
+def _quantity(value: float) -> str:
+    return f"{value:,.2f}".rstrip("0").rstrip(".")
+
+
+def _plan_rows(page: Page, chosen: list[str], names: dict[str, str], window: dict, focus: str, link) -> list[dict]:
+    """What is planned of each chosen product: every week on screen, those together, and the whole plan.
+
+    With several products each line links to the list of its components, and the line in focus links back
+    to the components of all of them.
+    """
+    planned = planned_quantities(page.conn, page.plan_start)
+    nothing = [0.0] * len(WEEKS)
+    first = window["first"]
+    several = len(chosen) > 1
+
+    def line(sku: str, name: str, values: list[float]) -> dict:
+        shown = values[first:first + WINDOW]
+        return {
+            "sku": sku,
+            "name": name,
+            "url": link("" if sku == focus else sku) if several else "",
+            "active": sku == focus,
+            "weeks": [{"text": _quantity(v) if v else "", "current": first + i == 0} for i, v in enumerate(shown)],
+            "shown_total": _quantity(sum(shown)),
+            "total": _quantity(sum(values)),
+        }
+
+    return [line(sku, names[sku], planned.get(sku, nothing)) for sku in chosen]
+
+
 def _filtered(page: Page, request, kind: str):
     rows, counts = _kind_view(page, kind)
     query = request.GET.get("q", "").strip().casefold()
     if query:
         rows = [r for r in rows if query in r["sku"].casefold() or query in r["name"].casefold()
                 or query in r["supplier"].casefold()]
-    product = request.GET.get("product", "")
-    if product:
-        rows = [r for r in rows if any(p["sku"] == product for p in r["parents"])]
+    chosen, _unknown = _chosen_products(request, _products_by_kind(page)[kind])
+    if chosen:
+        focus = _focused(request, chosen)
+        wanted = [focus] if focus else chosen
+        rows = [r for r in rows if any(str(p["sku"]) in wanted for p in r["parents"])]
     return rows, counts
 
 
@@ -230,14 +301,57 @@ def prr(request):
     kind = _kind_from(request)
     with Page(request, "prr") as page:
         rows, counts = _filtered(page, request, kind)
-        window = window_for(page, request.GET)
-        rows = _in_window(page, rows, window)
-        products = sorted({p["sku"] for r in rows for p in r["parents"]})
-        names = dict(page.conn.execute("SELECT sku, name FROM Catalog").fetchall())
-        # The exports keep the search and product filter of the screen.
+        products = _products_by_kind(page)
+        chosen, unknown = _chosen_products(request, products[kind])
+        # Every link on the screen carries the chosen products, one address entry for each.
         query = request.GET.copy()
+        query.setlist("product", chosen)
+        focus = _focused(request, chosen)
+        if not focus:
+            query.pop("focus", None)
+        window = window_for(page, query)
+        rows = _in_window(page, rows, window)
+        # The exports keep the search and the products of the screen.
         query["kind"] = kind
         base = f"?{query.urlencode()}"
+
+        def without(removed: list[str]) -> str:
+            rest = query.copy()
+            left = [s for s in chosen if s not in removed]
+            rest.setlist("product", left)
+            if focus in removed or len(left) < 2:
+                rest.pop("focus", None)
+            return f"?{rest.urlencode()}"
+
+        def narrowed(sku: str) -> str:
+            link = query.copy()
+            link.pop("focus", None)
+            if sku:
+                link["focus"] = sku
+            return f"?{link.urlencode()}"
+
+        other = next(k for k in KINDS if k != kind)
+        notices = []
+        for entry in unknown:
+            found = next((s for s in products[other] if s.casefold() == entry.casefold()), None)
+            if found is None:
+                notices.append({"text": page.L(f"לא נמצא מוצר עם מק\"ט {entry} בלשונית הזו.",
+                                               f"No product with SKU {entry} on this tab.")})
+                continue
+            tab = page.L(*KINDS[other][1:])
+            notices.append({
+                "text": page.L(f"{found} הוא מוצר של לשונית {tab}.", f"{found} is a product of the {tab} tab."),
+                "url": f"?{urlencode({'kind': other, 'product': found})}",
+                "link": page.L(f"מעבר ללשונית {tab}", f"Go to {tab}"),
+            })
+
+        # The search and the products, for a link that opens other weeks.
+        carried = QueryDict(mutable=True)
+        if request.GET.get("q"):
+            carried["q"] = request.GET["q"]
+        carried.setlist("product", chosen)
+        if focus:
+            carried["focus"] = focus
         return page.render(
             "erp/prr.html",
             title=page.L("PRR — מוכנות פרויקט", "PRR — project readiness"),
@@ -250,8 +364,14 @@ def prr(request):
                 {"key": "production", "label": page.L("ייצור", "Production")},
                 {"key": "packaging", "label": page.L("אריזות", "Packaging")},
             ],
-            product=request.GET.get("product", ""),
-            product_options=[{"sku": s, "label": f"{s} - {names.get(s, '')}"} for s in products],
+            product_options=[{"sku": s, "name": n} for s, n in products[kind].items()],
+            chosen=[{"sku": s, "name": products[kind][s], "remove_url": without([s])} for s in chosen],
+            clear_url=without(chosen),
+            product_notices=notices,
+            plan_rows=_plan_rows(page, chosen, products[kind], window, focus, narrowed) if chosen else [],
+            plan_unit=page.L("ק\"ג", "kg") if KINDS[kind][0] == "BULK" else page.L("יח'", "units"),
+            focus=focus,
+            filter_query=carried.urlencode(),
             rows=rows,
             counts=counts,
             q=request.GET.get("q", ""),

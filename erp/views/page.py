@@ -27,6 +27,7 @@ UNITS = ("kg", "g")
 THEMES = ("light", "dark")
 
 URL_NAMES = {key: key for key in SCREENS}  # each screen key is also its URL name
+HOME_AREA = "home"  # the area of the screens that belong to no group
 
 
 def nav_items(user, active: str, lang: str) -> list[dict]:
@@ -54,14 +55,16 @@ def nav_items(user, active: str, lang: str) -> list[dict]:
 
 
 def nav_groups(items: list[dict], lang: str) -> list[dict]:
-    """Group the sidebar entries for display: ungrouped items first, then each group in layout order."""
+    """Group the menu entries into areas, in the saved area order (by default the ungrouped one first)."""
+    from erp.layout import saved_area_order, sort_by_saved_order
+
     labels = GROUPS[lang]
-    groups: list[dict] = [{"label": None, "items": [i for i in items if i["group"] is None]}]
+    groups: list[dict] = [{"key": HOME_AREA, "label": None, "items": [i for i in items if i["group"] is None]}]
     for key in ("logistics", "product", "planning", "ops"):
         members = [i for i in items if i["group"] == key]
         if members:
-            groups.append({"label": labels[key], "items": members})
-    shown = [g for g in groups if g["items"]]
+            groups.append({"key": key, "label": labels[key], "items": members})
+    shown = sort_by_saved_order([g for g in groups if g["items"]], saved_area_order())
     # The top menu opens the area of the current screen, or the first one when no screen is current.
     current = next((g for g in shown if any(i["active"] for i in g["items"])), shown[0] if shown else None)
     for g in shown:
@@ -188,6 +191,9 @@ class Page:
     def clear_pending(self, name: str) -> None:
         self.request.session.pop(f"pending:{name}", None)
         self.request.session.modified = True
+
+    def session_pop(self, name: str) -> None:
+        self.request.session.pop(name, None)
 
     def batch_exists(self, sku: str, batch_no: str) -> bool:
         return self.inventory.batch_exists(sku, batch_no)

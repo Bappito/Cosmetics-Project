@@ -12,6 +12,7 @@ from cosmetics_erp.services.planning import PlanningService
 
 from ..dashboard import EXPIRY_WARNING_DAYS
 from .page import Page
+from .trace import no_supplier_lot, trace_context
 
 WEIGHT_TYPES = ("RAW", "BULK")
 PENDING_RECEIPT = "manual_receipt"
@@ -35,7 +36,7 @@ def _stock_tab(page: Page, df_b: pd.DataFrame, params):
     if not show_depleted:
         view = view[view["status"] == "Active"]
     if search:
-        cols = view[["sku", "name", "batch_no"]].fillna("").astype(str)
+        cols = view[["sku", "name", "batch_no", "supplier_lot"]].fillna("").astype(str)
         view = view[cols.apply(lambda c: c.str.contains(search, case=False, regex=False)).any(axis=1)]
     view = view.assign(_noexp=view["expiry_date"].fillna("").eq("")).sort_values(["sku", "_noexp", "expiry_date", "batch_id"])
 
@@ -45,12 +46,16 @@ def _stock_tab(page: Page, df_b: pd.DataFrame, params):
         dl = r["days_left"]
         rows.append({
             "batch_no": r["batch_no"],
+            "trace_url": f"?tab=trace&lot={int(r['batch_id'])}",
+            "supplier_lot": r["supplier_lot"] or "",
+            "no_supplier_lot": no_supplier_lot(r["source"], r["supplier_lot"], r["item_type"]),
             "remaining": page.fmt(float(r["weight_grams"] if is_w else r["qty_units"]), is_w),
             "expiry": format_date(r["expiry_date"], is_he=page.is_he),
             "days_left": "-" if (dl is None or pd.isna(dl)) else str(int(dl)),
             "expired": dl is not None and not pd.isna(dl) and dl < 0,
             "soon": dl is not None and not pd.isna(dl) and 0 <= dl <= EXPIRY_WARNING_DAYS,
-            "status": L("פעילה", "Active") if r["status"] == "Active" else L("אזלה", "Depleted"),
+            "status": (L("פעילה", "Active") if r["status"] == "Active"
+                       else L("הוסרה", "Removed") if r["status"] == "Removed" else L("אזלה", "Depleted")),
             "source": r["source"],
             "received": format_date(r["received_date"], is_he=page.is_he),
             "name": r["name"],
@@ -69,7 +74,7 @@ def _stock_tab(page: Page, df_b: pd.DataFrame, params):
 
 def _receipt_tab(page: Page, request, post):
     L = page.L
-    catalog = pd.read_sql("SELECT sku, name, item_type FROM Catalog ORDER BY sku", page.conn)
+    catalog = pd.read_sql("SELECT sku, name, item_type, main_supplier FROM Catalog ORDER BY sku", page.conn)
     review = page.pending(PENDING_RECEIPT)
     selected = (post or {}).get("sku") or request.GET.get("sku") or catalog["sku"].iloc[0]
     sel = catalog[catalog["sku"] == selected]
@@ -84,6 +89,7 @@ def _receipt_tab(page: Page, request, post):
         "is_w": is_w,
         "unit_label": page.w_label if is_w else page.u_label,
         "default_batch": default_batch,
+        "default_supplier": sel.iloc[0]["main_supplier"] or "",
         "default_expiry": (date.today() + timedelta(days=365)).isoformat(),
         "no_expiry_default": sel.iloc[0]["item_type"] == "PKG",
         "review": review,
@@ -118,6 +124,7 @@ def _receipt_action(page: Page, post) -> None:
     page.set_pending(PENDING_RECEIPT, {
         "sku": sku, "batch": batch, "expiry": expiry, "amount_base": base_amount,
         "is_weight": is_w, "amount_text": page.fmt(base_amount, is_w),
+        "supplier": post.get("supplier", "").strip()[:100], "supplier_lot": post.get("supplier_lot", "").strip()[:60],
     })
 
 
@@ -132,7 +139,8 @@ def _receipt_confirm(page: Page, post) -> None:
                      f"Batch {review['batch']} already exists for SKU {review['sku']}. Choose another batch number."))
         return
     page.push_backup("stock", f"{L('כניסת מלאי', 'Receipt')} {review['sku']}")
-    page.inventory.add_batch(review["sku"], review["batch"], review["amount_base"], review["is_weight"], review["expiry"], "MANUAL")
+    page.inventory.add_batch(review["sku"], review["batch"], review["amount_base"], review["is_weight"], review["expiry"], "MANUAL",
+                             supplier=review.get("supplier", ""), supplier_lot=review.get("supplier_lot", ""))
     stamp = datetime.now().strftime("%Y-%m-%d")
     if review["is_weight"]:
         page.conn.execute("UPDATE Catalog SET weight_grams = weight_grams + ?, last_stock_entry = ? WHERE sku=?",
@@ -143,44 +151,6 @@ def _receipt_confirm(page: Page, post) -> None:
     page.conn.commit()
     page.clear_pending(PENDING_RECEIPT)
     page.flash(L(f"נוספה אצווה {review['batch']} למק\"ט {review['sku']}.", f"Added batch {review['batch']} to SKU {review['sku']}."))
-
-
-def _trace_tab(page: Page, request, df_b: pd.DataFrame):
-    skus = sorted(df_b["sku"].unique())
-    if not skus:
-        return {"skus": [], "back": [], "fwd": []}
-    sku = request.GET.get("sku") or skus[0]
-    if sku not in skus:
-        sku = skus[0]
-    batches = list(df_b[df_b["sku"] == sku]["batch_no"])
-    batch = request.GET.get("batch") or batches[0]
-    if batch not in batches:
-        batch = batches[0]
-    names = pd.read_sql("SELECT sku, name, item_type FROM Catalog", page.conn).set_index("sku")
-
-    def rows_for(direction):
-        out = []
-        for level, s, b, qu, wg, when, ref in page.inventory.trace_chain(sku, batch, direction):
-            is_w = (names.loc[s]["item_type"] in WEIGHT_TYPES) if s in names.index else False
-            out.append({
-                "level": level,
-                "batch_no": b,
-                "qty": page.fmt(float(wg if is_w else qu), is_w),
-                "date": format_date(when, is_he=page.is_he),
-                "reference": ref,
-                "name": names.loc[s]["name"] if s in names.index else "?",
-                "sku": s,
-            })
-        return out
-
-    return {
-        "skus": skus,
-        "batches": batches,
-        "sku": sku,
-        "batch": batch,
-        "back": rows_for("back"),
-        "fwd": rows_for("fwd"),
-    }
 
 
 @login_required
@@ -234,11 +204,11 @@ def batches(request):
         elif tab == "receipt":
             data["receipt"] = _receipt_tab(page, request, None)
         else:
-            data["trace"] = _trace_tab(page, request, df_b)
+            data["trace"] = trace_context(page, request.GET, df_b)
         return page.render(
             "erp/batches.html",
             title=L("מרשם אצוות ועקיבות (FEFO)", "Batches & traceability (FEFO)"),
-            subtitle=L("בדוק/י יתרות אצוות ותפוגה, הוסף/י כניסה ידנית ובדוק/י את עקיבות האצוות.",
-                       "Review batch balances and expiry, add manual receipts, and inspect batch consumption links."),
+            subtitle=L("בדוק/י יתרות אצוות ותפוגה, הוסף/י כניסה ידנית, ועקוב/י אחרי אצווה אחורה (ממה הוכנה) וקדימה (לאן הגיעה).",
+                       "Review lot balances and expiry, add manual receipts, and trace a lot back to its materials and forward to what used it."),
             **data,
         )

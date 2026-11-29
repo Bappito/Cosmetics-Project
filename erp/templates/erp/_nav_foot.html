@@ -1,10 +1,19 @@
 {% load erp_icons %}
 {% if perms.erp.edit_dashboard %}
+{% if look == "rose" %}
+{# The top menu is reordered where it stands (menu-edit.js). #}
+<button type="button" class="nav-item menu-edit-start" aria-pressed="false" title="{% if lang == 'he' %}סדר התפריט{% else %}Menu order{% endif %}"
+        aria-label="{% if lang == 'he' %}סדר התפריט{% else %}Menu order{% endif %}">
+  <span class="nav-icon">{{ "reorder"|icon }}</span>
+  <span class="nav-label">{% if lang == 'he' %}סדר התפריט{% else %}Menu order{% endif %}</span>
+</button>
+{% else %}
 <a href="{% url 'menu_order' %}" class="nav-item" title="{% if lang == 'he' %}סדר התפריט{% else %}Menu order{% endif %}"
    aria-label="{% if lang == 'he' %}סדר התפריט{% else %}Menu order{% endif %}">
   <span class="nav-icon">{{ "reorder"|icon }}</span>
   <span class="nav-label">{% if lang == 'he' %}סדר התפריט{% else %}Menu order{% endif %}</span>
 </a>
+{% endif %}
 {% endif %}
 <div class="settings-row">
   <form method="post" action="{% url 'set_language' other_lang %}">

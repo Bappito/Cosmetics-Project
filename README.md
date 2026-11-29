@@ -97,7 +97,7 @@ Assign roles in the admin at http://localhost:8000/admin/ under **Groups**. Ever
 
 Anyone who is not signed in is sent to the login page. Screens a user cannot view are hidden from the sidebar, and direct links to them return "403 Forbidden".
 
-Changing the sidebar order needs the dashboard edit permission, which the Admin group has.
+Changing the menu order needs the dashboard edit permission, which the Admin group has. In the top menu, **Menu order** lets you drag the area tabs and the screens under them into place (or move them with the arrow keys) and save; the order applies to all users.
 
 Permissions added after a group was created are not given to it automatically. Check the groups in the admin after an update. Only the Admin group is topped up on each migration.
 

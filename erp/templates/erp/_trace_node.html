@@ -1,0 +1,15 @@
+{# One level of a genealogy tree; includes itself for the level under it. #}
+{% for n in nodes %}
+<li>
+  <div class="trace-node">
+    <span class="type-badge type-{{ n.lot.type|lower }}">{{ n.lot.type|default:"?" }}</span>
+    {% if n.lot.url %}<a class="trace-number" href="{{ n.lot.url }}">{{ n.lot.batch_no }}</a>{% else %}<span class="trace-number">{{ n.lot.batch_no }}</span>{% endif %}
+    <span>{{ n.lot.sku }} · {{ n.lot.name }}</span>
+    <b class="trace-used">{{ n.used_text|safe }}</b>
+    <span class="muted small">{{ n.date }}{% if n.lot.supplier_lot %} · {% if is_he %}אצוות ספק{% else %}supplier lot{% endif %} {{ n.lot.supplier_lot }}{% endif %}{% if n.lot.supplier %} · {{ n.lot.supplier }}{% endif %}{% if n.lot.po_number %} · {{ n.lot.po_number }}{% endif %}</span>
+    {% if n.lot.no_supplier_lot %}<span class="no-lot">{% if is_he %}ללא אצוות ספק{% else %}No supplier lot{% endif %}</span>{% endif %}
+    {% if n.lot.removed %}<span class="no-lot">{% if is_he %}הפריט הוסר מהקטלוג{% else %}Item removed from the catalog{% endif %}</span>{% endif %}
+  </div>
+  {% if n.children %}<ul>{% include "erp/_trace_node.html" with nodes=n.children %}</ul>{% endif %}
+</li>
+{% endfor %}

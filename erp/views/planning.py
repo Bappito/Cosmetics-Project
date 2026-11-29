@@ -6,9 +6,10 @@ The simulators show the weekly plan and stock figures. The numbers come from
 """
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date
 
 import pandas as pd
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.http import Http404
@@ -18,11 +19,11 @@ from django.urls import reverse
 from cosmetics_erp.services.bom import (
     PARENT_TYPES, allowed_component_types, option_label, product_title, to_bom_rows, validate_bom,
 )
-from cosmetics_erp.services.manufacturing import plan_components, post_run
 from cosmetics_erp.services.master_work import simulate_master_work
 from cosmetics_erp.services.planning import WEEKS
 from cosmetics_erp.services.schedule import load_schedule, set_week
 
+from . import runs
 from .arrivals import arrivals_for_week, open_arrivals
 from .page import Page
 from .weeks import week_index, week_info, week_name, week_options, week_start, window_for
@@ -164,132 +165,6 @@ def _parse_int(value: str, default: int) -> int:
         return default
 
 
-# Production and packaging runs
-
-def _production_run(page: Page, post) -> None:
-    L = page.L
-    bulk = post.get("bulk_sku", "")
-    try:
-        kg = float(post.get("kg", "0").replace(",", "."))
-    except ValueError:
-        kg = 0.0
-    if kg < 1:
-        page.error(L("הכמות חייבת להיות לפחות 1 ק\"ג.", "The quantity must be at least 1 kg."))
-        return
-    try:
-        expiry = date.fromisoformat(post.get("expiry", ""))
-    except ValueError:
-        page.error(L("יש להזין תאריך תפוגה תקין.", "Enter a valid expiry date."))
-        return
-    if expiry < date.today():
-        page.error(L("תאריך התפוגה חייב להיות היום או בעתיד.", "The expiry date must be today or later."))
-        return
-    bom_rows = page.conn.execute("SELECT component_sku, req_weight_grams FROM BOM WHERE parent_sku = ?", (bulk,)).fetchall()
-    components = [
-        {"sku": c, "need": float(w or 0) * kg, "is_weight": True, "from_wh": "WH_RAW"}
-        for c, w in bom_rows
-    ]
-    plans, shortages = plan_components(page.inventory, components)
-    errors = [
-        f"{s['sku']}: " + L(f"חסרים {s['short'] / 1000:.2f} ק\"ג במלאי תקף (לא פג תוקף)",
-                           f"short {s['short'] / 1000:.2f} kg of valid stock (not expired)")
-        for s in shortages
-    ]
-    batch = post.get("batch", "").strip() or page.inventory.gen_batch_no(bulk)
-    if page.batch_exists(bulk, batch):
-        errors.append(L(f"אצווה {batch} כבר קיימת למק\"ט {bulk}. בחר/י מספר אצווה אחר.",
-                        f"Batch {batch} already exists for SKU {bulk}. Choose another batch number."))
-    if errors:
-        for e in errors:
-            page.error(e)
-        page.error(L("לא ניתן לייצר – אין מספיק חומר גלם תקף.", "Cannot produce – not enough valid raw material."))
-        return
-    page.push_backup("stock", f"{L('ייצור בלק', 'Bulk production')} {bulk} ({kg:g} {L('ק\"ג', 'kg')})")
-    result = post_run(
-        page.conn, page.inventory, kind="production", parent_sku=bulk, batch_no=batch, plans=plans,
-        expiry=expiry.strftime("%Y-%m-%d"), output_amount=kg * 1000.0, output_is_weight=True,
-        now_d=datetime.now().strftime("%Y-%m-%d"), kg_display=kg,
-    )
-    msg = L(f"יוצרו {kg:g} ק\"ג של בלק {bulk} באצווה {batch} (תפוגה {result['expiry']}). חומרי הגלם נגרעו לפי FEFO והבלק הועבר למחסן בלקים.",
-            f"Produced {kg:g} kg of bulk {bulk} in batch {batch} (expiry {result['expiry']}). Raw materials were consumed by FEFO and the bulk moved to the bulk warehouse.")
-    if result["capped"]:
-        msg += L(f" שים לב: התפוגה הוגבלה לתפוגה המוקדמת ביותר של חומר הגלם ({result['limiting']}).",
-                 f" Note: the expiry was capped at the earliest raw-material expiry ({result['limiting']}).")
-    page.flash(msg)
-
-
-def _packaging_run(page: Page, post) -> None:
-    L = page.L
-    fg = post.get("fg_sku", "")
-    try:
-        units = int(float(post.get("units", "0")))
-    except ValueError:
-        units = 0
-    if units < 1:
-        page.error(L("הכמות חייבת להיות לפחות יחידה אחת.", "The quantity must be at least one unit."))
-        return
-    try:
-        expiry = date.fromisoformat(post.get("expiry", ""))
-    except ValueError:
-        page.error(L("יש להזין תאריך תפוגה תקין.", "Enter a valid expiry date."))
-        return
-    if expiry < date.today():
-        page.error(L("תאריך התפוגה חייב להיות היום או בעתיד.", "The expiry date must be today or later."))
-        return
-    bom_p = page.conn.execute("SELECT component_sku, comp_type, req_qty_units, req_weight_grams FROM BOM WHERE parent_sku = ?", (fg,)).fetchall()
-    components = []
-    for comp, comp_type, qty, grams in bom_p:
-        is_w = comp_type == "BULK"
-        per_unit = float(grams or 0) if is_w else float(qty or 0)
-        components.append({
-            "sku": comp,
-            "need": per_unit * units,
-            "is_weight": is_w,
-            "from_wh": "WH_BULK" if is_w else "WH_PACK",
-        })
-    plans, shortages = plan_components(page.inventory, components)
-    errors = []
-    for s in shortages:
-        short_text = f"{s['short'] / 1000:.2f} ק\"ג" if s["is_weight"] else f"{s['short']:.0f} יח'"
-        errors.append(f"{s['sku']}: " + L(f"חסרים {short_text} במלאי תקף (לא פג תוקף)", f"short {short_text} of valid stock (not expired)"))
-    batch = post.get("batch", "").strip() or page.inventory.gen_batch_no(fg)
-    if page.batch_exists(fg, batch):
-        errors.append(L(f"אצווה {batch} כבר קיימת למוצר {fg}. בחר/י מספר אצווה אחר.",
-                        f"Batch {batch} already exists for product {fg}. Choose another batch number."))
-    if errors:
-        for e in errors:
-            page.error(e)
-        page.error(L("לא ניתן לבצע אריזה – אין מספיק רכיבים תקפים.", "Cannot pack – not enough valid components."))
-        return
-    page.push_backup("stock", f"{L('אריזת', 'Packing')} {fg} ({units} {page.u_label})")
-    result = post_run(
-        page.conn, page.inventory, kind="packaging", parent_sku=fg, batch_no=batch, plans=plans,
-        expiry=expiry.strftime("%Y-%m-%d"), output_amount=float(units), output_is_weight=False,
-        now_d=datetime.now().strftime("%Y-%m-%d"),
-    )
-    msg = L(f"נארזו {units} יח' של {fg} באצווה {batch} (תפוגה {result['expiry']}). המלאי נגרע ממחסן הבלקים וממחסן האריזות לפי FEFO.",
-            f"Packed {units} units of {fg} in batch {batch} (expiry {result['expiry']}). Stock was consumed from the bulk and packaging warehouses by FEFO.")
-    if result["capped"]:
-        msg += L(f" שים לב: התפוגה הוגבלה לתפוגה המוקדמת ביותר של הרכיבים ({result['limiting']}).",
-                 f" Note: the expiry was capped at the earliest component expiry ({result['limiting']}).")
-    page.flash(msg)
-
-
-def _run_context(page: Page, kind: str):
-    today = date.today()
-    if kind == "production":
-        products = pd.read_sql("SELECT sku, name FROM Catalog WHERE item_type = 'BULK' ORDER BY sku", page.conn)
-        return {
-            "products": products.to_dict("records"),
-            "default_expiry": (today + timedelta(days=180)).isoformat(),
-        }
-    products = pd.read_sql("SELECT sku, name FROM Catalog WHERE item_type = 'FG' ORDER BY sku", page.conn)
-    return {
-        "products": products.to_dict("records"),
-        "default_expiry": (today + timedelta(days=730)).isoformat(),
-    }
-
-
 def _simulator(request, screen: str, kind: str):
     """Shared view for the production and packaging simulators."""
     with Page(request, screen, edit=request.method == "POST") as page:
@@ -299,10 +174,11 @@ def _simulator(request, screen: str, kind: str):
                 _schedule_post(page, request.POST, "BULK" if kind == "production" else "FG", f"{PENDING_SCHEDULE}_{screen}")
             elif action == "plan":
                 _plan_quick(page, request.POST)
-            elif action == "run" and kind == "production":
-                _production_run(page, request.POST)
-            elif action == "run" and kind == "packaging":
-                _packaging_run(page, request.POST)
+            elif action == "run" or action.startswith("run_"):
+                runs.handle(page, request.POST, kind)
+                # A message shows at the top of the page; without one, go back to the run.
+                anchor = "" if len(messages.get_messages(request)) else "#run"
+                return redirect(request.get_full_path() + anchor)
             return redirect(request.get_full_path())
         return _simulator_get(page, request, screen, kind)
 
@@ -339,7 +215,7 @@ def _simulator_get(page: Page, request, screen: str, kind: str):
         window=window,
         weeks=window["weeks"],
         month_groups=window["month_groups"],
-        runs=_run_context(page, kind),
+        runs=runs.context(page, kind),
         parent_unit=parent_unit,
         undo_info=page.last_backup("schedule"),
         stock_undo_info=page.last_backup("stock"),

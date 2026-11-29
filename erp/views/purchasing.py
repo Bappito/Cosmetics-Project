@@ -176,6 +176,7 @@ def _receipt_action(page: Page, action: str, open_rows: dict) -> None:
         page.set_pending(PENDING_RECEIPT, {
             "po_number": po_number, "sku": po["sku"], "amount": amount, "is_weight": is_w,
             "batch": batch, "expiry": expiry, "target_wh": po["target_wh"] or "WH_RAW",
+            "supplier": po["supplier"] or "", "supplier_lot": post.get("supplier_lot", "").strip()[:60],
         })
     elif action == "confirm":
         r = page.pending(PENDING_RECEIPT)
@@ -187,7 +188,9 @@ def _receipt_action(page: Page, action: str, open_rows: dict) -> None:
                          f"Batch {r['batch']} already exists for SKU {r['sku']}. Edit the batch number."))
             return
         page.push_backup("stock", f"{L('קבלת', 'Receive')} {r['po_number']}")
-        page.inventory.add_batch(r["sku"], r["batch"], r["amount"], r["is_weight"], r["expiry"], "PO")
+        page.inventory.add_batch(r["sku"], r["batch"], r["amount"], r["is_weight"], r["expiry"], "PO",
+                                 supplier=r.get("supplier", ""), supplier_lot=r.get("supplier_lot", ""),
+                                 po_number=r["po_number"])
         page.inventory.log_move(r["sku"], "WH_VENDOR", r["target_wh"], r["amount"], r["is_weight"], f"{r['po_number']} / {r['batch']}")
         stamp = datetime.now().strftime("%Y-%m-%d")
         if r["is_weight"]:
@@ -212,15 +215,15 @@ def _receipt_action(page: Page, action: str, open_rows: dict) -> None:
 def _open_orders(page: Page) -> dict:
     """Open POs keyed by PO number, with the catalog type and the ordered base amount."""
     rows = page.conn.execute("""
-        SELECT po.po_number, po.sku, po.order_qty_units, po.order_weight_grams, po.target_wh, c.item_type
+        SELECT po.po_number, po.sku, po.order_qty_units, po.order_weight_grams, po.target_wh, c.item_type, po.supplier
         FROM PurchaseOrders po LEFT JOIN Catalog c ON po.sku = c.sku
         WHERE po.status NOT IN ('Received','Cancelled') ORDER BY po.eta_date ASC, po.po_number
     """).fetchall()
     out = {}
-    for po_number, sku, qty, grams, target, item_type in rows:
+    for po_number, sku, qty, grams, target, item_type, supplier in rows:
         is_w = item_type in WEIGHT_TYPES
         out[po_number] = {
-            "sku": sku, "item_type": item_type or "RAW", "target_wh": target,
+            "sku": sku, "item_type": item_type or "RAW", "target_wh": target, "supplier": supplier,
             "amount": float(grams or 0) if is_w else float(qty or 0),
         }
     return out

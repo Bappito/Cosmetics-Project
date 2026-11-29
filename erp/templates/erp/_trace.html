@@ -1,0 +1,94 @@
+{# Traceability: find a lot, then see what it was made from and where it went. #}
+<section class="block">
+  <form method="get" class="filter-row">
+    <input type="hidden" name="tab" value="trace">
+    <input type="search" name="q" value="{{ trace.q }}" placeholder="{% if is_he %}חיפוש אצווה, אצוות ספק או מק\"ט{% else %}Search lot, supplier lot or SKU{% endif %}" aria-label="{% if is_he %}חיפוש אצווה{% else %}Search for a lot{% endif %}">
+    <button type="submit" class="btn-primary inline">{% if is_he %}חיפוש{% else %}Search{% endif %}</button>
+  </form>
+  {% if trace.skus %}
+  <form method="get" class="filter-row">
+    <input type="hidden" name="tab" value="trace">
+    <label>{% if is_he %}מק"ט:{% else %}SKU:{% endif %}
+      <select name="sku" onchange="this.form.submit()"><option value="">{% if is_he %}בחר/י...{% else %}Choose...{% endif %}</option>{% for s in trace.skus %}<option value="{{ s }}"{% if s == trace.sku %} selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
+    {% if trace.batches %}
+    <label>Batch #:
+      <select name="batch">{% for b in trace.batches %}<option value="{{ b }}"{% if b == trace.lot.batch_no %} selected{% endif %}>{{ b }}</option>{% endfor %}</select></label>
+    {% endif %}
+    <button type="submit" class="btn-ghost">{% if is_he %}הצג{% else %}Show{% endif %}</button>
+  </form>
+  {% endif %}
+</section>
+
+{% if not trace.lot %}
+<section class="block">
+  {% if trace.matches %}
+    <h2>{% if is_he %}אצוות שנמצאו{% else %}Matching lots{% endif %}</h2>
+    {% include "erp/_trace_lots.html" with lots=trace.matches %}
+  {% elif trace.q %}
+    <p class="muted">{% if is_he %}לא נמצאה אצווה שמתאימה לחיפוש.{% else %}No lot matches the search.{% endif %}</p>
+  {% elif trace.recent %}
+    <h2>{% if is_he %}אצוות שיוצרו לאחרונה{% else %}Recently made lots{% endif %}</h2>
+    {% include "erp/_trace_lots.html" with lots=trace.recent %}
+  {% else %}
+    <p class="muted">{% if is_he %}בחר/י אצווה כדי לראות את העקיבות שלה.{% else %}Choose a lot to see its trace.{% endif %}</p>
+  {% endif %}
+</section>
+
+{% else %}
+<section class="block card trace-lot">
+  <h2><span class="type-badge type-{{ trace.lot.type|lower }}">{{ trace.lot.type|default:"?" }}</span> {{ trace.lot.batch_no }}</h2>
+  <p>{{ trace.lot.sku }} · {{ trace.lot.name }}</p>
+  <dl class="run-summary">
+    <div><dt>{% if is_he %}מקור{% else %}Source{% endif %}</dt><dd>{{ trace.lot.source_text|default:"—" }}</dd></div>
+    <div><dt>{% if is_he %}כמות התחלתית{% else %}Started with{% endif %}</dt><dd>{{ trace.lot.initial_text|safe }}</dd></div>
+    <div><dt>{% if is_he %}יתרה במלאי{% else %}In stock{% endif %}</dt><dd>{{ trace.lot.remaining_text|safe }}</dd></div>
+    <div><dt>{% if is_he %}תפוגה{% else %}Expiry{% endif %}</dt><dd>{{ trace.lot.expiry_text|default:"—" }}</dd></div>
+    <div><dt>{% if is_he %}נכנסה בתאריך{% else %}Received{% endif %}</dt><dd>{{ trace.lot.received_text|default:"—" }}</dd></div>
+    {% if trace.lot.supplier %}<div><dt>{% if is_he %}ספק{% else %}Supplier{% endif %}</dt><dd>{{ trace.lot.supplier }}</dd></div>{% endif %}
+    {% if trace.lot.supplier_lot %}<div><dt>{% if is_he %}אצוות ספק{% else %}Supplier lot{% endif %}</dt><dd>{{ trace.lot.supplier_lot }}</dd></div>{% elif trace.lot.no_supplier_lot %}<div><dt>{% if is_he %}אצוות ספק{% else %}Supplier lot{% endif %}</dt><dd><span class="no-lot">{% if is_he %}ללא אצוות ספק{% else %}No supplier lot{% endif %}</span></dd></div>{% endif %}
+    {% if trace.lot.po_number %}<div><dt>{% if is_he %}הזמנת רכש{% else %}Purchase order{% endif %}</dt><dd>{{ trace.lot.po_number }}</dd></div>{% endif %}
+    {% if trace.run %}<div><dt>{% if is_he %}בוצע{% else %}Made{% endif %}</dt><dd>{{ trace.run.date }}{% if trace.run.user %} · {{ trace.run.user }}{% endif %}</dd></div>{% if trace.run.note %}<div><dt>{% if is_he %}הערה{% else %}Note{% endif %}</dt><dd>{{ trace.run.note }}</dd></div>{% endif %}{% endif %}
+  </dl>
+  {% if trace.written_off %}<p class="muted small">{% if is_he %}{{ trace.written_off }} ירדו מהאצווה בספירות ותיקוני מלאי.{% else %}Stock counts and corrections removed {{ trace.written_off }} from this lot.{% endif %}</p>{% endif %}
+</section>
+
+<section class="block" id="back">
+  <div class="trace-head">
+    <h2>{% if is_he %}ממה הוכנה האצווה (אחורה){% else %}Made from (backward){% endif %}</h2>
+    {% if trace.export_back %}<a class="btn-export" href="{{ trace.export_back }}">{% if is_he %}ייצוא לאקסל{% else %}Export to Excel{% endif %}</a>{% endif %}
+  </div>
+  {% if trace.back %}
+    <p class="muted small">{% if is_he %}הכמות ליד כל אצווה היא מה שנלקח ממנה אל האצווה שמעליה.{% else %}The amount beside a lot is what went from it into the lot above it.{% endif %}</p>
+    <div class="card"><ul class="trace-tree">{% include "erp/_trace_node.html" with nodes=trace.back %}</ul></div>
+    {% if trace.bulk_lots %}
+    <h3>{% if is_he %}אצוות בלק{% else %}Bulk lots{% endif %}</h3>
+    {% include "erp/_trace_lots.html" with lots=trace.bulk_lots %}
+    {% endif %}
+    {% if trace.sources %}
+    <h3>{% if is_he %}כל אצוות החומרים{% else %}Every material lot{% endif %}</h3>
+    {% include "erp/_trace_lots.html" with lots=trace.sources %}
+    {% endif %}
+  {% else %}
+    <p class="muted">{% if is_he %}אין רשומות: זו אצווה שנכנסה למלאי, לא אצווה שיוצרה כאן.{% else %}No records: this lot was received into stock, not made here.{% endif %}</p>
+  {% endif %}
+</section>
+
+<section class="block" id="forward">
+  <div class="trace-head">
+    <h2>{% if is_he %}לאילו אצוות נכנסה (קדימה / ריקול){% else %}Went into (forward / recall){% endif %}</h2>
+    {% if trace.export_forward %}<a class="btn-export" href="{{ trace.export_forward }}">{% if is_he %}ייצוא לאקסל{% else %}Export to Excel{% endif %}</a>{% endif %}
+  </div>
+  {% if trace.forward %}
+    <section class="metrics">
+      <div class="metric"><div class="metric-label">{% if is_he %}אצוות בלק מושפעות{% else %}Bulk lots affected{% endif %}</div><div class="metric-value">{{ trace.affected_bulk }}</div></div>
+      <div class="metric"><div class="metric-label">{% if is_he %}אצוות מוצר סופי מושפעות{% else %}Finished lots affected{% endif %}</div><div class="metric-value">{{ trace.affected_finished }}</div></div>
+      <div class="metric"><div class="metric-label">{% if is_he %}מוצר סופי מושפע שעדיין במלאי{% else %}Affected finished goods in stock{% endif %}</div><div class="metric-value">{{ trace.affected_units|safe }}</div></div>
+    </section>
+    {% include "erp/_trace_lots.html" with lots=trace.affected %}
+    <p class="muted small">{% if is_he %}בעץ, הכמות ליד כל אצווה היא מה שנכנס אליה מהאצווה שמעליה.{% else %}In the tree, the amount beside a lot is what went into it from the lot above it.{% endif %}</p>
+    <div class="card"><ul class="trace-tree">{% include "erp/_trace_node.html" with nodes=trace.forward %}</ul></div>
+  {% else %}
+    <p class="muted">{% if is_he %}האצווה עדיין לא נצרכה באף אצוות מוצר.{% else %}Not used in any other lot yet.{% endif %}</p>
+  {% endif %}
+</section>
+{% endif %}

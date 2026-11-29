@@ -53,6 +53,30 @@
   .topnav-group:not(.active):hover, .topnav-tools .nav-item:hover { background: var(--hover); }
   .topnav-screens .nav-item:hover { color: var(--text); }
 }
+/* Reordering the menu in place */
+.topnav-screens[hidden], .menu-edit-bar[hidden] { display: none; }
+.topnav-tools button.nav-item { border: 0; background: transparent; font: inherit; color: inherit; cursor: pointer; }
+.topnav-tools button.nav-item[aria-pressed="true"] { background: var(--text); color: var(--surface); }
+.topnav-tools button.nav-item[aria-pressed="true"] .nav-icon { color: var(--surface); }
+.topnav.is-editing :is(.topnav-group, .topnav-screens .nav-item) {
+  cursor: grab; touch-action: none; user-select: none;
+  outline: 1px dashed var(--border-strong); outline-offset: 2px;
+  transition: scale 140ms var(--ease-out), box-shadow 150ms ease;
+}
+.topnav.is-editing .topnav-screens { gap: 12px 22px; padding-block: 6px 12px; }
+.topnav.is-editing .topnav-screens .nav-item { padding-inline: 8px; }
+.topnav.is-editing .topnav-group.is-shown:not(.active) { background: var(--primary-soft); color: var(--primary-text); }
+.topnav.is-editing :is(.topnav-group, .topnav-screens .nav-item):focus-visible { outline: 2px solid var(--primary); }
+.topnav.is-editing :is(.topnav-group, .topnav-screens .nav-item).is-dragging {
+  cursor: grabbing; scale: 1.06; background: var(--surface); color: var(--primary-text);
+  outline: 2px solid var(--primary); box-shadow: 0 6px 18px rgba(0, 0, 0, .18);
+}
+.menu-edit-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 10px 0 14px; border-top: 1px solid var(--border); }
+.menu-edit-bar p { margin: 0; flex: 1 1 320px; font-size: 13px; color: var(--muted); }
+.menu-edit-bar form { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.menu-edit-status { font-size: 13px; color: var(--primary-text); min-width: 8ch; }
+@media (prefers-reduced-motion: reduce) { .topnav.is-editing :is(.topnav-group, .topnav-screens .nav-item).is-dragging { scale: 1; } }
+
 @media (max-width: 900px) {
   .topnav { padding: 0 16px; }
   .topnav-groups { order: 3; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; }
@@ -61,6 +85,8 @@
   .topnav-tools .user-meta { display: none; }
   .topnav-screens { flex-wrap: nowrap; overflow-x: auto; }
   .topnav-screens .nav-item { min-height: 40px; }
+  /* While reordering, every tab is on screen */
+  .topnav.is-editing :is(.topnav-groups, .topnav-screens) { flex-wrap: wrap; overflow: visible; }
 }
 /* Phones: every control in one row, the menu-order link as its icon */
 @media (max-width: 480px) {
