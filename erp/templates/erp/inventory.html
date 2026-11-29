@@ -44,10 +44,11 @@
       <th>{% if is_he %}כמות מלאי נוכחית{% else %}Current stock{% endif %} ({{ unit_label }})</th>
       <th>{% if is_he %}אצווה פעילה (Batch #){% else %}Active batch #{% endif %}</th>
       <th>{% if is_he %}תאריך תפוגה קרוב (FEFO){% else %}Nearest expiry (FEFO){% endif %}</th>
+      {% if stock.with_lots %}<th>{% if is_he %}כל האצוות{% else %}All lots{% endif %}</th>{% endif %}
     </tr></thead>
     <tbody>
     {% for r in stock.rows %}
-      <tr><th scope="row"><span class="chip">{{ r.sku }}</span></th><td><b>{{ r.name }}</b></td><td><b>{{ r.stock|safe }}</b></td><td>{{ r.batch_no }}</td><td>{{ r.expiry_html|safe }}</td></tr>
+      <tr><th scope="row"><span class="chip">{{ r.sku }}</span></th><td><b>{{ r.name }}</b></td><td><b>{{ r.stock|safe }}</b></td><td>{{ r.batch_no }}</td><td>{{ r.expiry_html|safe }}</td>{% if stock.with_lots %}<td>{% if r.lots %}<details class="lot-list"><summary>{% if is_he %}אצוות: {{ r.lots|length }}{% else %}Lots: {{ r.lots|length }}{% endif %}</summary><ul>{% for lot in r.lots %}<li><b>{{ lot.batch_no }}</b><span>{{ lot.stock|safe }}</span>{% if lot.expired %}<span class="exp-badge-bad">{{ lot.expiry }} · {% if is_he %}פג תוקף{% else %}Expired{% endif %}</span>{% elif lot.expiry %}<span>{{ lot.expiry }}</span>{% endif %}{% if lot.url %}<a href="{{ lot.url }}">{% if is_he %}ממה הוכנה{% else %}Made from{% endif %}</a>{% endif %}</li>{% endfor %}</ul></details>{% else %}—{% endif %}</td>{% endif %}</tr>
     {% endfor %}
     </tbody>
   </table></div>

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from .views import batches, dashboard, exports, inventory, layout, operations, planning, purchasing, readiness, records, scenarios, stock
+from .views import batches, dashboard, exports, inventory, layout, operations, planning, purchasing, readiness, records, scenarios, stock, trace
 
 urlpatterns = [
     path("", dashboard.dashboard, name="dashboard"),
@@ -16,6 +16,7 @@ urlpatterns = [
     path("mrp/export/", purchasing.mrp_export, name="mrp_export"),
     path("export/excel/", exports.table_excel, name="table_excel"),
     path("batches/", batches.batches, name="batches"),
+    path("batches/trace/export/", trace.trace_export, name="trace_export"),
     path("bom/", planning.bom, name="bom"),
     path("bom/tree/<str:sku>/", planning.bom_tree, name="bom_tree"),
     path("production-planning/", planning.production_planning, name="production_planning"),

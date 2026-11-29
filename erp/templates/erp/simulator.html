@@ -83,46 +83,6 @@
   {% endif %}
 </section>
 
-{# Runs #}
-<section class="block">
-  {% if kind == "production" %}
-  <h2>{% if is_he %}דיווח ייצור בקו והעברת החומר המוכן למחסן בלקים{% else %}Report production & transfer ready bulk{% endif %}</h2>
-  <form method="post" action="{{ here }}" class="card stack">
-    {% csrf_token %}<input type="hidden" name="action" value="run">
-    <div class="grid-3">
-      <label>{% if is_he %}בלק לייצור{% else %}Bulk to produce{% endif %}
-        <select name="bulk_sku">{% for p in runs.products %}<option value="{{ p.sku }}">{{ p.sku }} - {{ p.name }}</option>{% endfor %}</select></label>
-      <label>{% if is_he %}כמות לייצור (ק"ג){% else %}Production quantity (kg){% endif %}
-        <span class="qty-wrap"><input name="kg" value="10" inputmode="decimal"><span class="qty-unit">{% if is_he %}ק"ג{% else %}kg{% endif %}</span></span></label>
-      <label>{% if is_he %}מספר אצווה (Batch #){% else %}Batch number{% endif %}
-        <input name="batch" placeholder="{% if is_he %}ריק = מספור אוטומטי{% else %}blank = automatic{% endif %}"></label>
-      <label>{% if is_he %}תאריך תפוגה{% else %}Expiry date{% endif %}
-        <input type="date" name="expiry" value="{{ runs.default_expiry }}"></label>
-    </div>
-    <div class="actions"><button type="submit" class="btn-primary">{% if is_he %}ייצר בלק עכשיו{% else %}Produce bulk{% endif %}</button></div>
-  </form>
-  {% else %}
-  <h2>{% if is_he %}ביצוע פעולת מילוי ואריזה (גריעה ממחסן בלקים וממחסן אריזות){% else %}Execute filling & packaging{% endif %}</h2>
-  <form method="post" action="{{ here }}" class="card stack">
-    {% csrf_token %}<input type="hidden" name="action" value="run">
-    <div class="grid-3">
-      <label>{% if is_he %}מוצר סופי לאריזה{% else %}Finished product to pack{% endif %}
-        <select name="fg_sku">{% for p in runs.products %}<option value="{{ p.sku }}">{{ p.sku }} - {{ p.name }}</option>{% endfor %}</select></label>
-      <label>{% if is_he %}כמות לאריזה (יחידות){% else %}Packing quantity (units){% endif %}
-        <span class="qty-wrap"><input name="units" value="100" inputmode="numeric"><span class="qty-unit">{% if is_he %}יח'{% else %}units{% endif %}</span></span></label>
-      <label>{% if is_he %}מספר אצווה (Batch #){% else %}Batch number{% endif %}
-        <input name="batch" placeholder="{% if is_he %}ריק = מספור אוטומטי{% else %}blank = automatic{% endif %}"></label>
-      <label>{% if is_he %}תאריך תפוגה{% else %}Expiry date{% endif %}
-        <input type="date" name="expiry" value="{{ runs.default_expiry }}"></label>
-    </div>
-    <div class="actions"><button type="submit" class="btn-primary">{% if is_he %}בצע אריזה{% else %}Pack product{% endif %}</button></div>
-  </form>
-  {% endif %}
-  {% if stock_undo_info %}
-  <form method="post" action="{% url 'undo' screen_name 'stock' %}" class="inline-form">
-    {% csrf_token %}<input type="hidden" name="next" value="{{ here }}">
-    <button type="submit" class="btn-ghost">{% if is_he %}בטל פעולה אחרונה: {{ stock_undo_info.1 }}{% else %}Undo last: {{ stock_undo_info.1 }}{% endif %}</button>
-  </form>
-  {% endif %}
-</section>
+{# Runs: details, lot selection, review #}
+{% include "erp/_run.html" %}
 {% endblock %}

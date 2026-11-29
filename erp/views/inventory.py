@@ -11,6 +11,7 @@ from html import escape
 import pandas as pd
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect
+from django.urls import reverse
 
 from cosmetics_erp.formatting import format_date
 from cosmetics_erp.services.change_review import summarize_editor_changes
@@ -77,7 +78,19 @@ def _apply_stock(conn, rows: list[dict], types: dict[str, str], reconcile) -> No
 
 # Read-only tabs
 
-def _stock_tab(page: Page, df_wh: pd.DataFrame, is_w: bool, query: str):
+def _lots_of(page: Page, sku: str, is_w: bool) -> list[dict]:
+    """Every lot of the item with stock, first to expire first, each with a link to what it was made from."""
+    traceable = page.request.user.has_perm("erp.view_batches")
+    return [{
+        "batch_no": lot["batch_no"],
+        "stock": page.fmt(lot["have"], is_w),
+        "expiry": format_date(lot["expiry"], is_he=page.is_he) if lot["expiry"] else "",
+        "expired": lot["expired"],
+        "url": f"{reverse('batches')}?tab=trace&lot={lot['batch_id']}" if traceable else "",
+    } for lot in page.inventory.available_lots(sku, is_w)]
+
+
+def _stock_tab(page: Page, df_wh: pd.DataFrame, is_w: bool, query: str, with_lots: bool = False):
     expiry = page.inventory.get_sku_expiry_summary()
     view = df_wh
     if query:
@@ -96,8 +109,9 @@ def _stock_tab(page: Page, df_wh: pd.DataFrame, is_w: bool, query: str):
             "batch_no": _clean(info["batch_no"]),
             # The expiry badge is built by the service from escaped text.
             "expiry_html": info["expiry_html"],
+            "lots": _lots_of(page, str(r["sku"]), is_w) if with_lots else [],
         })
-    return {"rows": rows, "query": query, "shown": len(view), "total": len(df_wh)}
+    return {"rows": rows, "query": query, "shown": len(view), "total": len(df_wh), "with_lots": with_lots}
 
 
 def _po_tab(page: Page, df_wh: pd.DataFrame, is_w: bool, df_po_open: pd.DataFrame):
@@ -483,7 +497,7 @@ def _render(page: Page, request, wh: str, tab: str, query: str):
         "page_subtitle": L("ניהול המלאי בכל מחסן, ההזמנות הפתוחות והספקים.", "Manage stock in each warehouse, open purchase orders and suppliers."),
     }
     if tab == "stock":
-        data["stock"] = _stock_tab(page, df_wh, is_w, query)
+        data["stock"] = _stock_tab(page, df_wh, is_w, query, with_lots=wh == "BULK")
     elif tab == "po":
         data["po_rows"] = _po_tab(page, df_wh, is_w, po_open)
     elif tab == "sup":

@@ -37,14 +37,14 @@
   {% if stock.rows %}
   <div class="table-wrap"><table>
     <thead><tr>
-      <th>Batch #</th><th>{% if is_he %}יתרה{% else %}Remaining{% endif %}</th><th>{% if is_he %}תפוגה{% else %}Expiry{% endif %}</th>
+      <th>Batch #</th><th>{% if is_he %}אצוות ספק{% else %}Supplier lot{% endif %}</th><th>{% if is_he %}יתרה{% else %}Remaining{% endif %}</th><th>{% if is_he %}תפוגה{% else %}Expiry{% endif %}</th>
       <th>{% if is_he %}ימים לתפוגה{% else %}Days left{% endif %}</th><th>{% if is_he %}סטטוס{% else %}Status{% endif %}</th>
       <th>{% if is_he %}מקור{% else %}Source{% endif %}</th><th>{% if is_he %}תאריך כניסה{% else %}Received{% endif %}</th>
       <th>{% if is_he %}פריט{% else %}Item{% endif %}</th><th>{% if is_he %}מק"ט{% else %}SKU{% endif %}</th>
     </tr></thead>
     <tbody>
     {% for r in stock.rows %}
-      <tr{% if r.expired %} class="row-expired"{% elif r.soon %} class="row-soon"{% endif %}><td>{{ r.batch_no }}</td><td>{{ r.remaining|safe }}</td><td>{% if r.expired %}<span class="exp-badge-bad" title="{% if is_he %}פג תוקף{% else %}Expired{% endif %}">{{ r.expiry }}</span>{% elif r.soon %}<span class="exp-badge-warn" title="{% if is_he %}קרוב לתפוגה{% else %}Expires soon{% endif %}">{{ r.expiry }}</span>{% else %}{{ r.expiry }}{% endif %}</td><td>{{ r.days_left }}</td><td>{{ r.status }}</td><td>{{ r.source }}</td><td>{{ r.received }}</td><td>{{ r.name }}</td><td>{{ r.sku }}</td></tr>
+      <tr{% if r.expired %} class="row-expired"{% elif r.soon %} class="row-soon"{% endif %}><td><a href="{{ r.trace_url }}" title="{% if is_he %}עקיבות האצווה{% else %}Trace this lot{% endif %}">{{ r.batch_no }}</a></td><td>{% if r.supplier_lot %}{{ r.supplier_lot }}{% elif r.no_supplier_lot %}<span class="no-lot">{% if is_he %}ללא אצוות ספק{% else %}No supplier lot{% endif %}</span>{% else %}—{% endif %}</td><td>{{ r.remaining|safe }}</td><td>{% if r.expired %}<span class="exp-badge-bad" title="{% if is_he %}פג תוקף{% else %}Expired{% endif %}">{{ r.expiry }}</span>{% elif r.soon %}<span class="exp-badge-warn" title="{% if is_he %}קרוב לתפוגה{% else %}Expires soon{% endif %}">{{ r.expiry }}</span>{% else %}{{ r.expiry }}{% endif %}</td><td>{{ r.days_left }}</td><td>{{ r.status }}</td><td>{{ r.source }}</td><td>{{ r.received }}</td><td>{{ r.name }}</td><td>{{ r.sku }}</td></tr>
     {% endfor %}
     </tbody>
   </table></div>
@@ -66,7 +66,7 @@
 <section class="block">
   {% if receipt.review %}
     <div class="notice warning">
-      {% if is_he %}קבלה לסקירה: {{ receipt.review.sku }} · {{ receipt.review.amount_text }} · אצווה {{ receipt.review.batch }} · תפוגה {{ receipt.review.expiry|default:"ללא" }}{% else %}Receipt preview: {{ receipt.review.sku }} · {{ receipt.review.amount_text }} · batch {{ receipt.review.batch }} · expiry {{ receipt.review.expiry|default:"none" }}{% endif %}
+      {% if is_he %}קבלה לסקירה: {{ receipt.review.sku }} · {{ receipt.review.amount_text }} · אצווה {{ receipt.review.batch }}{% if receipt.review.supplier_lot %} · אצוות ספק {{ receipt.review.supplier_lot }}{% endif %} · תפוגה {{ receipt.review.expiry|default:"ללא" }}{% else %}Receipt preview: {{ receipt.review.sku }} · {{ receipt.review.amount_text }} · batch {{ receipt.review.batch }}{% if receipt.review.supplier_lot %} · supplier lot {{ receipt.review.supplier_lot }}{% endif %} · expiry {{ receipt.review.expiry|default:"none" }}{% endif %}
     </div>
     <form method="post" action="{% url 'batches' %}?tab=receipt" class="stack">
       {% csrf_token %}<input type="hidden" name="action" value="confirm">
@@ -90,6 +90,10 @@
         <span class="qty-wrap"><input name="amount" value="1" inputmode="decimal"><span class="qty-unit">{{ receipt.unit_label }}</span></span></label>
       <label>{% if is_he %}מספר אצווה{% else %}Batch number{% endif %}
         <input name="batch" value="{{ receipt.default_batch }}"></label>
+      <label>{% if is_he %}מספר אצווה של הספק (לא חובה){% else %}Supplier lot (optional){% endif %}
+        <input name="supplier_lot" maxlength="60"></label>
+      <label>{% if is_he %}ספק{% else %}Supplier{% endif %}
+        <input name="supplier" maxlength="100" value="{{ receipt.default_supplier }}"></label>
       <label>{% if is_he %}תאריך תפוגה{% else %}Expiry date{% endif %}
         <input type="date" name="expiry" value="{{ receipt.default_expiry }}"></label>
       <label class="check"><input type="checkbox" name="no_expiry" value="1"{% if receipt.no_expiry_default %} checked{% endif %}> {% if is_he %}ללא תפוגה{% else %}No expiry{% endif %}</label>
@@ -100,33 +104,6 @@
 </section>
 
 {% else %}
-<section class="block">
-  {% if trace.skus %}
-  <form method="get" class="filter-row">
-    <input type="hidden" name="tab" value="trace">
-    <label>{% if is_he %}מק"ט:{% else %}SKU:{% endif %}
-      <select name="sku" onchange="this.form.submit()">{% for s in trace.skus %}<option value="{{ s }}"{% if s == trace.sku %} selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
-    <label>Batch #:
-      <select name="batch">{% for b in trace.batches %}<option value="{{ b }}"{% if b == trace.batch %} selected{% endif %}>{{ b }}</option>{% endfor %}</select></label>
-    <button type="submit" class="btn-primary inline">{% if is_he %}הצג{% else %}Show{% endif %}</button>
-  </form>
-  <h3>{% if is_he %}ממה הוכנה האצווה (אחורה){% else %}Made from (backward){% endif %}</h3>
-  {% if trace.back %}
-    <div class="table-wrap"><table>
-      <thead><tr><th>{% if is_he %}רמה{% else %}Level{% endif %}</th><th>Batch #</th><th>{% if is_he %}כמות{% else %}Qty{% endif %}</th><th>{% if is_he %}תאריך{% else %}Date{% endif %}</th><th>{% if is_he %}אסמכתא{% else %}Reference{% endif %}</th><th>{% if is_he %}פריט{% else %}Item{% endif %}</th><th>{% if is_he %}מק"ט{% else %}SKU{% endif %}</th></tr></thead>
-      <tbody>{% for r in trace.back %}<tr><td>{{ r.level }}</td><td>{{ r.batch_no }}</td><td>{{ r.qty|safe }}</td><td>{{ r.date }}</td><td>{{ r.reference }}</td><td>{{ r.name }}</td><td>{{ r.sku }}</td></tr>{% endfor %}</tbody>
-    </table></div>
-  {% else %}<p class="muted small">{% if is_he %}אין רשומות (חומר גלם נכנס או מלאי פתיחה).{% else %}No records.{% endif %}</p>{% endif %}
-  <h3>{% if is_he %}לאילו אצוות נכנסה (קדימה){% else %}Went into (forward){% endif %}</h3>
-  {% if trace.fwd %}
-    <div class="table-wrap"><table>
-      <thead><tr><th>{% if is_he %}רמה{% else %}Level{% endif %}</th><th>Batch #</th><th>{% if is_he %}כמות{% else %}Qty{% endif %}</th><th>{% if is_he %}תאריך{% else %}Date{% endif %}</th><th>{% if is_he %}אסמכתא{% else %}Reference{% endif %}</th><th>{% if is_he %}פריט{% else %}Item{% endif %}</th><th>{% if is_he %}מק"ט{% else %}SKU{% endif %}</th></tr></thead>
-      <tbody>{% for r in trace.fwd %}<tr><td>{{ r.level }}</td><td>{{ r.batch_no }}</td><td>{{ r.qty|safe }}</td><td>{{ r.date }}</td><td>{{ r.reference }}</td><td>{{ r.name }}</td><td>{{ r.sku }}</td></tr>{% endfor %}</tbody>
-    </table></div>
-  {% else %}<p class="muted small">{% if is_he %}האצווה עדיין לא נצרכה באף אצוות מוצר.{% else %}Not consumed yet.{% endif %}</p>{% endif %}
-  {% else %}
-  <p class="muted">{% if is_he %}אין אצוות עדיין.{% else %}No batches yet.{% endif %}</p>
-  {% endif %}
-</section>
+{% include "erp/_trace.html" %}
 {% endif %}
 {% endblock %}

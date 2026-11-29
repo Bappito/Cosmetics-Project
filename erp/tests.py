@@ -356,15 +356,19 @@ class ScheduleAndRunTests(ScreenTestBase):
 
     def test_production_run_posts_and_creates_bulk_batch(self):
         bulk = self.first_sku("BULK")
-        self.client.get("/production/")
-        response = self.client.post("/production/", {
+        self.client.post("/production/", {
             "action": "run", "bulk_sku": bulk, "kg": "1", "batch": "RUN-TEST-1",
             "expiry": (date.today() + timedelta(days=180)).isoformat(),
-        }, follow=True)
-        self.assertEqual(response.status_code, 200)
-        count = self.query("SELECT COUNT(*) FROM Batches WHERE sku=? AND batch_no='RUN-TEST-1'", bulk)[0][0]
-        messages = [str(m) for m in response.context["messages"]]
-        self.assertTrue(count == 1 or any("short" in m or "חסרים" in m or "Cannot" in m or "לא ניתן" in m for m in messages))
+        })
+        # Starting a run only chooses lots; nothing is stored before the confirmation.
+        count = "SELECT COUNT(*) FROM Batches WHERE sku=? AND batch_no='RUN-TEST-1'"
+        self.assertEqual(self.query(count, bulk)[0][0], 0)
+        components = self.client.get("/production/").context["runs"]["components"]
+        amounts = {f"lot_{lot['batch_id']}": lot["value"] for c in components for lot in c["lots"]}
+        self.client.post("/production/", {"action": "run_review", "unit": "kg", **amounts})
+        token = self.client.session["pending:run_production"]["token"]
+        self.client.post("/production/", {"action": "run_confirm", "confirmed": "1", "token": token})
+        self.assertEqual(self.query(count, bulk)[0][0], 1)
 
     def test_packaging_run_with_zero_units_is_refused(self):
         self.client.post("/settings/language/en/")
@@ -1077,3 +1081,252 @@ class SampleDataCommandTests(ScreenTestBase):
             self.load()
         self.assertEqual(self.query("SELECT sku, name FROM Catalog ORDER BY sku"), before)
         self.assertFalse(list(self.tmp.glob("*.bak")))
+
+
+class LotRunBase(ScreenTestBase):
+    """Production of bulk 2001 (raw 1001, 1003, 1004) and packaging of product 5001, with chosen lots."""
+
+    def change(self, sql, *args):
+        conn = self.erp()
+        try:
+            with conn:
+                return conn.execute(sql, args).lastrowid
+        finally:
+            conn.close()
+
+    def lot_id(self, sku, number):
+        return self.query("SELECT batch_id FROM Batches WHERE sku=? AND batch_no=?", sku, number)[0][0]
+
+    def held(self, sku, number):
+        return self.query("SELECT weight_grams + qty_units FROM Batches WHERE sku=? AND batch_no=?", sku, number)[0][0]
+
+    def add_lot(self, sku, number, amount, days=200, supplier_lot=""):
+        column = "weight_grams" if sku.startswith(("1", "2", "6")) else "qty_units"
+        self.change(f"INSERT INTO Batches (sku, batch_no, {column}, expiry_date, received_date, source, status, supplier_lot) "
+                    "VALUES (?,?,?,?,?,'MANUAL','Active',?)", sku, number, amount,
+                    (date.today() + timedelta(days=days)).isoformat(), date.today().isoformat(), supplier_lot)
+        self.change(f"UPDATE Catalog SET {column} = {column} + ? WHERE sku = ?", amount, sku)
+        return self.lot_id(sku, number)
+
+    def start(self, screen="production", batch="B-1", quantity="1", sku=None):
+        product = {"bulk_sku": sku or "2001", "kg": quantity} if screen == "production" else {"fg_sku": sku or "5001", "units": quantity}
+        return self.client.post(f"/{screen}/", {
+            "action": "run", "batch": batch, "expiry": (date.today() + timedelta(days=120)).isoformat(), **product})
+
+    def components(self, screen="production"):
+        return {c["sku"]: c for c in self.client.get(f"/{screen}/").context["runs"]["components"]}
+
+    def typed(self, screen="production", **changes):
+        """The lot form as shown, with some amounts replaced: {"lot_<id>": "0.2"}."""
+        data = {f"lot_{lot['batch_id']}": lot["value"] for c in self.components(screen).values() for lot in c["lots"]}
+        return {**data, **changes}
+
+    def send(self, screen, action, **data):
+        return self.client.post(f"/{screen}/", {"action": action, "unit": "kg", **data}, follow=True)
+
+    def confirm(self, screen="production"):
+        token = (self.client.session.get(f"pending:run_{screen}") or {}).get("token", "")
+        return self.send(screen, "run_confirm", confirmed="1", note="test run", token=token)
+
+    def step(self, screen="production"):
+        state = self.client.session.get(f"pending:run_{screen}")
+        return state["step"] if state else ""
+
+    def run_through(self, screen="production", batch="B-1", quantity="1", **changes):
+        self.start(screen, batch, quantity)
+        self.send(screen, "run_review", **self.typed(screen, **changes))
+        return self.confirm(screen)
+
+    def links(self, batch):
+        return self.query("SELECT component_sku, component_batch, ROUND(weight_grams + qty_units, 3) FROM BatchConsumption "
+                          "WHERE parent_batch=? ORDER BY component_sku, component_batch", batch)
+
+
+class LotSelectionTests(LotRunBase):
+    def test_the_chosen_lots_are_taken_and_linked_to_the_new_lot(self):
+        other = self.add_lot("1004", "SUP-B", 5000, days=300)
+        first = self.lot_id("1004", "OPEN-1004")
+        self.start()
+        suggested = {lot["batch_no"]: lot["value"] for lot in self.components()["1004"]["lots"]}
+        self.assertEqual(suggested, {"OPEN-1004": "", "SUP-B": "0.7"})  # the earlier expiry is suggested first
+        self.send("production", "run_review", **self.typed(**{f"lot_{first}": "0.5", f"lot_{other}": "0.2"}))
+        self.assertEqual(self.step(), "review")
+        self.assertEqual(self.links("B-1"), [])  # still nothing saved
+        self.confirm()
+        self.assertEqual(self.step(), "")
+        self.assertEqual(self.links("B-1"), [("1001", "OPEN-1001", 200), ("1003", "OPEN-1003", 100),
+                                             ("1004", "OPEN-1004", 500), ("1004", "SUP-B", 200)])
+        self.assertEqual((self.held("1004", "SUP-B"), self.held("2001", "B-1")), (4800, 1000))
+        run = self.query("SELECT run_id, run_type, output_batch_id, created_by, note FROM ProductionRuns")
+        self.assertEqual(run[0][1:], ("production", self.lot_id("2001", "B-1"), "admin", "test run"))
+        ids = self.query("SELECT DISTINCT run_id, parent_batch_id FROM BatchConsumption")
+        self.assertEqual(ids, [(run[0][0], self.lot_id("2001", "B-1"))])
+        self.assertFalse(self.query("SELECT 1 FROM BatchConsumption c LEFT JOIN Batches b ON b.batch_id = c.component_batch_id "
+                                    "WHERE b.batch_no IS NOT c.component_batch"))
+
+    def test_undo_removes_the_run_and_returns_the_stock(self):
+        before = self.held("1004", "OPEN-1004")
+        self.run_through()
+        self.client.post("/undo/production/stock/", {"next": "/production/"})
+        self.assertEqual(self.held("1004", "OPEN-1004"), before)
+        self.assertEqual(self.query("SELECT COUNT(*) FROM ProductionRuns"), [(0,)])
+        self.assertEqual(self.links("B-1"), [])
+
+    def test_a_missing_component_an_excess_and_an_expired_lot_are_refused(self):
+        old = self.add_lot("1004", "OLD", 5000, days=-3)
+        lot = self.lot_id("1004", "OPEN-1004")
+        self.start()
+        self.assertTrue(next(x for x in self.components()["1004"]["lots"] if x["batch_no"] == "OLD")["expired"])
+        for changes in ({f"lot_{lot}": ""}, {f"lot_{lot}": "999"}, {f"lot_{lot}": "-1"},
+                        {f"lot_{lot}": "0", f"lot_{old}": "0.7"}):
+            with self.subTest(changes=changes):
+                self.send("production", "run_review", **self.typed(**changes))
+                self.assertEqual(self.step(), "lots")
+        self.assertEqual(self.query("SELECT COUNT(*) FROM ProductionRuns"), [(0,)])
+
+    def test_an_amount_unlike_the_formula_is_shown_and_allowed(self):
+        lot = self.lot_id("1004", "OPEN-1004")
+        self.start()
+        response = self.send("production", "run_review", **self.typed(**{f"lot_{lot}": "0.65"}))
+        self.assertEqual([d["sku"] for d in response.context["runs"]["differences"]], ["1004"])
+        self.confirm()
+        self.assertIn(("1004", "OPEN-1004", 650), self.links("B-1"))
+
+    def test_nothing_is_saved_if_a_lot_changed_after_the_review(self):
+        self.start()
+        self.send("production", "run_review", **self.typed())
+        self.change("UPDATE Batches SET weight_grams = 10 WHERE batch_no = 'OPEN-1004'")
+        self.confirm()
+        self.assertEqual(self.step(), "lots")
+        self.assertEqual(self.query("SELECT COUNT(*) FROM ProductionRuns"), [(0,)])
+        self.assertEqual(self.held("1001", "OPEN-1001"), 15000)
+
+    def test_an_older_review_page_cannot_confirm(self):
+        self.start()
+        self.send("production", "run_review", **self.typed())
+        old = self.client.session["pending:run_production"]["token"]
+        self.send("production", "run_edit")
+        self.send("production", "run_review", **self.typed())
+        self.send("production", "run_confirm", confirmed="1", token=old)
+        self.assertEqual((self.step(), self.query("SELECT COUNT(*) FROM ProductionRuns")), ("review", [(0,)]))
+
+    def test_confirming_needs_the_checkbox(self):
+        self.start()
+        self.send("production", "run_review", **self.typed())
+        token = self.client.session["pending:run_production"]["token"]
+        self.send("production", "run_confirm", token=token)
+        self.assertEqual((self.step(), self.query("SELECT COUNT(*) FROM ProductionRuns")), ("review", [(0,)]))
+
+    def test_a_material_can_be_added_to_a_packaging_run_and_removed(self):
+        self.start("packaging", "FG-1", "10")
+        self.send("packaging", "run_add", extra_sku="1002", **self.typed("packaging"))
+        extra = self.components("packaging")["1002"]
+        self.assertEqual((extra["extra"], extra["is_weight"]), (True, True))
+        self.send("packaging", "run_drop:1002", **self.typed("packaging"))
+        self.assertNotIn("1002", self.components("packaging"))
+        self.send("packaging", "run_add", extra_sku="1002", **self.typed("packaging"))
+        lot = self.components("packaging")["1002"]["lots"][0]["batch_id"]
+        self.send("packaging", "run_review", **self.typed("packaging", **{f"lot_{lot}": "0.03"}))
+        self.confirm("packaging")
+        self.assertIn(("1002", "OPEN-1002", 30), self.links("FG-1"))
+        self.assertEqual(self.held("1002", "OPEN-1002"), 8970)
+
+    def test_a_finished_product_cannot_be_added_as_a_material(self):
+        self.start("packaging", "FG-1", "10")
+        self.send("packaging", "run_add", extra_sku="5002", **self.typed("packaging"))
+        self.assertNotIn("5002", self.components("packaging"))
+
+
+class TraceScreenTests(LotRunBase):
+    def setUp(self):
+        super().setUp()
+        self.raw = self.add_lot("1003", "HA-77", 400, days=60, supplier_lot="SUPPLIER-9")
+        self.run_through("production", "BULK-1", "1")
+        bulk = self.lot_id("2001", "BULK-1")
+        opening = self.lot_id("2001", "OPEN-2001")
+        self.run_through("packaging", "FG-1", "10", **{f"lot_{bulk}": "0.5", f"lot_{opening}": "0"})
+
+    def trace(self, **params):
+        return self.client.get("/batches/", {"tab": "trace", **params}).context["trace"]
+
+    def numbers(self, nodes):
+        return {n["lot"]["batch_no"]: self.numbers(n["children"]) for n in nodes}
+
+    def test_backward_from_a_finished_lot_reaches_every_raw_lot(self):
+        found = self.trace(lot=self.lot_id("5001", "FG-1"))
+        tree = self.numbers(found["back"])
+        self.assertEqual(set(tree["BULK-1"]), {"OPEN-1001", "HA-77", "OPEN-1004"})
+        self.assertIn("OPEN-3001", tree)
+        self.assertEqual([x["batch_no"] for x in found["bulk_lots"]], ["BULK-1"])
+        self.assertIn("HA-77", [x["batch_no"] for x in found["sources"]])
+        self.assertEqual(found["forward"], [])
+
+    def test_forward_from_a_raw_lot_lists_the_bulk_and_finished_lots(self):
+        found = self.trace(lot=self.raw)
+        self.assertEqual(self.numbers(found["forward"]), {"BULK-1": {"FG-1": {}}})
+        self.assertEqual((found["affected_bulk"], found["affected_finished"]), (1, 1))
+        self.assertTrue(found["affected_units"].startswith("10"))
+
+    def test_search_finds_a_lot_by_its_supplier_lot_or_sku(self):
+        self.assertEqual(self.trace(q="supplier-9")["lot"]["batch_no"], "HA-77")
+        several = self.trace(q="OPEN-100")
+        self.assertIsNone(several["lot"])
+        self.assertGreater(len(several["matches"]), 1)
+        self.assertEqual(self.trace(q="no such lot")["matches"], [])
+        self.assertEqual([x["batch_no"] for x in self.trace()["recent"]], ["FG-1", "BULK-1"])
+        self.assertEqual(self.trace(sku="2001", batch="BULK-1")["lot"]["batch_no"], "BULK-1")
+
+    def test_both_directions_download_as_excel(self):
+        for direction, lot, expected in (("back", self.lot_id("5001", "FG-1"), "HA-77"), ("forward", self.raw, "FG-1")):
+            with self.subTest(direction=direction):
+                response = self.client.get(f"/batches/trace/export/?lot={lot}&direction={direction}")
+                sheet = load_workbook(io.BytesIO(response.content)).active
+                self.assertIn(expected, [row[4].value for row in sheet.iter_rows(min_row=3)])
+        self.assertEqual(self.client.get("/batches/trace/export/?lot=999999").status_code, 404)
+
+    def test_the_export_needs_the_batches_permission(self):
+        User.objects.create_user(username="nobody", password="pw-test-123")
+        self.client.login(username="nobody", password="pw-test-123")
+        self.assertEqual(self.client.get(f"/batches/trace/export/?lot={self.raw}").status_code, 403)
+
+    def test_the_bulk_warehouse_lists_every_lot_with_its_source(self):
+        rows = {r["sku"]: r for r in self.client.get("/inventory/?wh=BULK&tab=stock").context["stock"]["rows"]}
+        made = next(x for x in rows["2001"]["lots"] if x["batch_no"] == "BULK-1")
+        self.assertIn(f"lot={self.lot_id('2001', 'BULK-1')}", made["url"])
+        self.assertEqual(len(rows["2001"]["lots"]), 2)
+
+    def test_the_genealogy_outlives_an_item_removed_from_the_catalog(self):
+        from cosmetics_erp.services.inventory import InventoryService
+        from cosmetics_erp.services.planning import PlanningService
+        conn = self.erp()
+        try:
+            conn.execute("DELETE FROM Catalog WHERE sku = '1003'")
+            planning = PlanningService(periods=[], translate=lambda he, en: en)
+            InventoryService(conn, lambda he, en: en, planning.parse_date, planning.eta_to_week).reconcile_batches()
+        finally:
+            conn.close()
+        tree = self.numbers(self.trace(lot=self.lot_id("2001", "BULK-1"))["back"])
+        self.assertIn("HA-77", tree)
+        self.assertEqual(self.query("SELECT status, supplier_lot FROM Batches WHERE batch_no='HA-77'"),
+                         [("Removed", "SUPPLIER-9")])
+
+
+class SupplierLotTests(LotRunBase):
+    def test_a_manual_receipt_stores_the_supplier_and_its_lot(self):
+        self.client.post("/batches/?tab=receipt", {
+            "action": "review", "sku": "1001", "amount": "2", "batch": "R-1", "supplier": "Acme", "supplier_lot": "AC-5",
+            "expiry": (date.today() + timedelta(days=90)).isoformat()})
+        self.client.post("/batches/?tab=receipt", {"action": "confirm", "confirmed": "1"})
+        self.assertEqual(self.query("SELECT supplier, supplier_lot, initial_weight_grams FROM Batches WHERE batch_no='R-1'"),
+                         [("Acme", "AC-5", 2000)])
+
+    def test_a_received_order_stores_its_number_supplier_and_lot(self):
+        po, sku, supplier = self.query("SELECT po_number, sku, supplier FROM PurchaseOrders "
+                                       "WHERE status NOT IN ('Received','Cancelled') ORDER BY po_id LIMIT 1")[0]
+        self.client.post("/purchase-orders/", {
+            "action": "receipt_review", "po_number": po, "batch": "R-PO", "supplier_lot": "S-1",
+            "expiry": (date.today() + timedelta(days=90)).isoformat()})
+        self.client.post("/purchase-orders/", {"action": "receipt_confirm", "confirmed": "1"})
+        self.assertEqual(self.query("SELECT supplier, supplier_lot, po_number FROM Batches WHERE sku=? AND batch_no='R-PO'", sku),
+                         [(supplier, "S-1", po)])
+

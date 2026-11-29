@@ -177,7 +177,7 @@ def load_sample_formulas(conn: sqlite3.Connection, today: date | None = None) ->
         c.execute("DELETE FROM Batches WHERE sku NOT IN (SELECT sku FROM Catalog WHERE primary_warehouse = 'WH_COLOR')")
         c.execute("DELETE FROM Catalog WHERE primary_warehouse IS NOT 'WH_COLOR'")
         for table in ("BOM", "WeeklySchedule", "PlanWeeks", "PurchaseOrders", "StockMovements", "BatchConsumption",
-                      "TableBackups", "Projects", "AltSkus", "Shipments", "PrrNotes"):
+                      "ProductionRuns", "TableBackups", "Projects", "AltSkus", "Shipments", "PrrNotes"):
             c.execute(f"DELETE FROM {table}")
 
         def plan_weeks(sku, quantities):

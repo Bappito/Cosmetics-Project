@@ -192,5 +192,8 @@ class Page:
         self.request.session.pop(f"pending:{name}", None)
         self.request.session.modified = True
 
+    def session_pop(self, name: str) -> None:
+        self.request.session.pop(name, None)
+
     def batch_exists(self, sku: str, batch_no: str) -> bool:
         return self.inventory.batch_exists(sku, batch_no)
