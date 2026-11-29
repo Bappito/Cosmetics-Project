@@ -1,9 +1,19 @@
-"""Admin-changeable layout: the order of the sidebar menu. Stored in the Django database."""
+"""Admin-changeable layout: the order of the menu areas and screens. Stored in the Django database."""
 from __future__ import annotations
 
 from erp.models import LayoutSetting
 
 MENU_KEY = "menu_order"
+AREAS_KEY = "menu_areas"
+
+
+def saved_area_order() -> list[str]:
+    row = LayoutSetting.objects.filter(key=AREAS_KEY).first()
+    return list(row.value) if row and isinstance(row.value, list) else []
+
+
+def save_area_order(keys: list[str]) -> None:
+    LayoutSetting.objects.update_or_create(key=AREAS_KEY, defaults={"value": list(keys)})
 
 
 def saved_menu_order() -> list[str]:

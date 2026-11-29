@@ -859,6 +859,38 @@ class MenuOrderTests(ScreenTestBase):
         from erp.layout import saved_menu_order
         self.assertEqual(saved_menu_order(), [])
 
+    def areas(self):
+        return [g["key"] for g in self.client.get('/').context['nav_groups']]
+
+    def test_the_order_arranged_in_the_top_menu_is_saved(self):
+        page = self.client.get('/batches/')
+        self.assertContains(page, 'menu-edit-start')
+        self.assertContains(page, 'erp/menu-edit.js')
+        areas = self.areas()
+        screens = [i['key'] for i in self.client.get('/').context['nav']]
+        response = self.client.post('/menu-order/', {
+            'action': 'layout', 'next': '/batches/',
+            'areas': ','.join(reversed(areas)) + ',nonsense',
+            'items': ','.join(reversed(screens)) + ',nonsense',
+        })
+        self.assertRedirects(response, '/batches/', fetch_redirect_response=False)
+        self.assertEqual(self.areas(), list(reversed(areas)))
+        self.assertEqual([i['key'] for i in self.client.get('/').context['nav']], list(reversed(screens)))
+        self.client.post('/menu-order/', {'action': 'reset'})
+        self.assertEqual(self.areas(), areas)
+
+    def test_an_outside_address_is_not_followed_after_saving(self):
+        response = self.client.post('/menu-order/', {'action': 'reset', 'next': 'https://example.com/'})
+        self.assertRedirects(response, '/menu-order/', fetch_redirect_response=False)
+
+    def test_only_who_may_reorder_gets_the_reorder_controls(self):
+        viewer = User.objects.create_user(username='viewer3', password='pw-test-123')
+        viewer.groups.add(Group.objects.get(name='Viewer'))
+        self.client.login(username='viewer3', password='pw-test-123')
+        page = self.client.get('/')
+        self.assertNotContains(page, 'menu-edit')
+        self.assertNotContains(page, ' hidden>')
+
     def test_non_admin_cannot_change_the_menu(self):
         Viewer = User.objects.create_user(username='viewer2', password='pw-test-123')
         Viewer.groups.add(Group.objects.get(name='Viewer'))
