@@ -94,6 +94,6 @@ def window_for(page: Page, params) -> dict:
         "range": f"{weeks[0]['label']} – {weeks[-1]['label']} · "
                  f"{week_start(page, first):%d/%m/%Y} – {end:%d/%m/%Y}",
         # The other settings of the address, kept when a week is chosen from the list.
-        "keep": [(key, value) for key, value in params.items() if key != "from"],
+        "keep": [(key, value) for key, values in params.lists() if key != "from" for value in values],
         "total": len(WEEKS),
     }

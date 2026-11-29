@@ -1236,6 +1236,57 @@ summary { color: var(--primary-text); }
   .content table.editor.fit input[type="date"] { padding-inline: 3px; font-size: 12px; }
 }
 
+/* Filtering the PRR by products: type a SKU, add several, remove each one */
+.prr-add { display: flex; gap: 6px; align-items: center; }
+.prr-toolbar .prr-add input[type="search"] { min-width: 220px; flex: 0 1 240px; }
+.prr-chosen { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 0 0 14px; font-size: 13px; }
+.prr-chosen-item {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 3px 12px; border-radius: 999px;
+  border: 1px solid var(--primary); background: var(--primary-soft); color: var(--primary-text); text-decoration: none;
+}
+/* The production plan of the chosen products: a table of their own above the components */
+.content .prr-plan-card { border: 2px solid var(--primary); }
+.prr-plan-scroll { overflow-x: auto; scrollbar-gutter: stable; }
+.prr-plan-grid { table-layout: fixed; width: 100%; min-width: 860px; font-size: 13px; }
+.prr-plan-grid col.p-name { width: 190px; }
+.prr-plan-grid col.p-total { width: 120px; }
+.content .prr-plan-grid :is(th, td) { padding: 6px 3px; text-align: center; vertical-align: middle; white-space: normal; border-bottom: 1px solid var(--border); }
+.content .prr-plan-grid thead th { position: static; background: var(--surface); }
+.content .prr-plan-grid thead th.is-current { background: var(--primary-soft); color: var(--primary-text); }
+.content .prr-plan-grid tbody tr:last-child > * { border-bottom: 0; }
+.content .prr-plan-grid .prr-plan-name { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface); text-align: start; padding-inline: 8px; }
+.prr-plan-grid thead .prr-plan-name strong { display: block; font-size: 14px; color: var(--primary-text); }
+.prr-plan-grid thead .prr-plan-name span { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 400; line-height: 1.35; color: var(--muted); }
+.prr-plan-pick {
+  display: flex; flex-direction: column; justify-content: center; gap: 1px; min-height: 48px; padding: 4px 10px;
+  border-radius: 12px; border: 2px solid transparent; color: var(--text); font-weight: 400; text-decoration: none;
+}
+.prr-plan-pick b { font-size: 14px; }
+.prr-plan-pick span { font-size: 11.5px; line-height: 1.3; }
+a.prr-plan-pick { border-color: var(--primary-soft); transition: border-color 150ms ease, scale 140ms var(--ease-out); }
+a.prr-plan-pick:active { scale: 0.97; }
+.prr-plan-grid tr.is-active a.prr-plan-pick { background: var(--primary); border-color: var(--primary); color: var(--surface); }
+.prr-plan-qty {
+  display: flex; align-items: center; justify-content: center; min-height: 40px; border-radius: 10px;
+  background: var(--primary-soft); font-size: clamp(12px, 1.15vw, 17px); font-weight: 700;
+}
+.prr-plan-qty.is-empty { background: transparent; color: var(--muted); font-weight: 400; }
+.prr-plan-grid tr.is-active .prr-plan-qty:not(.is-empty) { background: var(--primary); color: var(--surface); }
+.prr-plan-grid .prr-plan-total b { display: block; font-size: 17px; }
+.prr-plan-grid td.prr-plan-total span { display: block; font-size: 11.5px; color: var(--muted); }
+@media (hover: hover) and (pointer: fine) { a.prr-plan-pick:hover { border-color: var(--primary); } }
+@media (prefers-reduced-motion: reduce) { a.prr-plan-pick { transition-property: border-color; } a.prr-plan-pick:active { scale: 1; } }
+/* On a computer each week of the plan stands over the same week of the components table. */
+@media (min-width: 1100px) {
+  .prr-plan-grid { min-width: 0; }
+  .prr-plan-grid col.p-name { width: 29.5%; }
+  .prr-plan-grid col.p-week { width: 5.8%; }
+  .prr-plan-grid col.p-total { width: 24.1%; }
+}
+@media (max-width: 720px) {
+  .prr-plan-grid col.p-name { width: 128px; }
+}
+
 /* Choosing which eight weeks of the plan a table shows */
 .week-nav { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin: 0 0 14px; }
 .week-nav label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }

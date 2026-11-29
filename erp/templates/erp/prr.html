@@ -18,17 +18,30 @@
   <input type="hidden" name="kind" value="{{ kind }}">
   {% if window.from %}<input type="hidden" name="from" value="{{ window.from }}">{% endif %}
   <input type="search" name="q" value="{{ q }}" placeholder="{% if is_he %}חיפוש מקט, מקט לקוח, שם, ספק{% else %}Search SKU, customer SKU, name, supplier{% endif %}">
-  <select name="product" onchange="this.form.submit()" aria-label="{% if is_he %}סינון לפי מוצר{% else %}Filter by product{% endif %}">
-    <option value="">{% if is_he %}סינון לפי מוצר...{% else %}Filter by product...{% endif %}</option>
-    {% for p in product_options %}<option value="{{ p.sku }}"{% if p.sku == product %} selected{% endif %}>{{ p.sku }}{% if p.name %} - {{ p.name }}{% endif %}</option>{% endfor %}
-  </select>
-  <noscript><button type="submit" class="btn-primary inline">{% if is_he %}סנן{% else %}Filter{% endif %}</button></noscript>
+  <div class="prr-add">
+    {% for p in chosen %}<input type="hidden" name="product" value="{{ p.sku }}">{% endfor %}
+    <input type="search" name="product" list="prr-product-list" autocomplete="off"
+           onchange="if (Array.prototype.some.call(this.list.options, o => o.value === this.value)) this.form.submit()"
+           placeholder="{% if is_he %}סינון לפי מוצר: מק&quot;ט{% else %}Filter by product SKU{% endif %}"
+           aria-label="{% if is_he %}מק&quot;ט מוצר להוספה לסינון{% else %}Product SKU to add to the filter{% endif %}">
+    <datalist id="prr-product-list">{% for p in product_options %}<option value="{{ p.sku }}">{{ p.name }}</option>{% endfor %}</datalist>
+    <button type="submit" class="btn-ghost">{% if is_he %}הוספה{% else %}Add{% endif %}</button>
+  </div>
   <div class="prr-actions">
     {% if rows %}<a class="btn-export" href="{{ export_url }}">{{ "download"|icon }}{% if is_he %}ייצוא תצוגה ({{ rows|length }} שורות){% else %}Export view ({{ rows|length }} rows){% endif %}</a>{% endif %}
     <a class="btn-export danger" href="{{ short_export_url }}">{{ "download"|icon }}{% if is_he %}ייצא דוח חוסרים (כל התוכנית){% else %}Export shortage report (whole plan){% endif %}</a>
     {% if rows %}<a class="btn-export" href="{{ year_export_url }}">{{ "download"|icon }}{% if is_he %}ייצוא שנה מלאה{% else %}Export the whole year{% endif %}</a>{% endif %}
   </div>
 </form>
+
+{% if chosen %}
+<div class="prr-chosen">
+  <span class="muted">{% if is_he %}מוצרים בסינון:{% else %}Products shown:{% endif %}</span>
+  {% for p in chosen %}<a class="prr-chosen-item" href="{{ p.remove_url }}" title="{% if is_he %}הסרה מהסינון{% else %}Remove from the filter{% endif %}" aria-label="{% if is_he %}הסרת {{ p.sku }} מהסינון{% else %}Remove {{ p.sku }} from the filter{% endif %}"><b>{{ p.sku }}</b><span>{{ p.name }}</span><span aria-hidden="true">&times;</span></a>{% endfor %}
+  <a href="{{ clear_url }}">{% if is_he %}ניקוי הסינון{% else %}Clear the filter{% endif %}</a>
+</div>
+{% endif %}
+{% for n in product_notices %}<div class="notice info">{{ n.text }}{% if n.url %} <a href="{{ n.url }}">{{ n.link }}</a>{% endif %}</div>{% endfor %}
 
 <div class="prr-legend">
   {% for key, label in legend %}<span class="prr-key"><span class="prr-swatch prr-swatch-{{ key }}"></span>{{ label }}</span>{% endfor %}
@@ -39,6 +52,41 @@
 </div>
 
 {% include "erp/_week_nav.html" %}
+
+{% if plan_rows %}
+<section class="table-card prr-plan-card" aria-label="{% if is_he %}תכנון ייצור{% else %}Production plan{% endif %}">
+  <div class="prr-plan-scroll"><table class="prr-plan-grid">
+    <colgroup>
+      <col class="p-name">
+      {% for w in weeks %}<col class="p-week">{% endfor %}
+      <col class="p-total">
+    </colgroup>
+    <thead>
+      <tr>
+        <th scope="col" class="prr-plan-name">
+          <strong>{% if is_he %}כמה מייצרים ({{ plan_unit }}){% else %}How much is produced ({{ plan_unit }}){% endif %}</strong>
+          {% if plan_rows|length > 1 %}<span>{% if focus %}{% if is_he %}מוצגים הרכיבים של {{ focus }}. לחיצה נוספת מציגה את כולם{% else %}Showing the components of {{ focus }}. Click it again to show all{% endif %}{% else %}{% if is_he %}לחיצה על מוצר מציגה את הרכיבים שלו{% else %}Click a product to list its components{% endif %}{% endif %}</span>{% endif %}
+        </th>
+        {% for w in weeks %}<th scope="col"{% if w.current %} class="is-current"{% endif %}>{{ w.label }}<span class="week-date">{% if w.current %}{% if is_he %}השבוע{% else %}Now{% endif %} · {% endif %}{{ w.date }}</span></th>{% endfor %}
+        <th scope="col" class="prr-plan-total">{% if is_he %}סה"כ בשבועות המוצגים{% else %}Total of the weeks shown{% endif %}</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for p in plan_rows %}
+      <tr{% if p.active %} class="is-active"{% endif %}>
+        <th scope="row" class="prr-plan-name">
+          {% if p.url %}<a class="prr-plan-pick" href="{{ p.url }}"{% if p.active %} aria-current="true"{% endif %}>{% else %}<span class="prr-plan-pick">{% endif %}
+            <b>{{ p.sku }}</b><span>{{ p.name }}</span>
+          {% if p.url %}</a>{% else %}</span>{% endif %}
+        </th>
+        {% for w in p.weeks %}<td{% if w.current %} class="is-current"{% endif %}><span class="prr-plan-qty{% if not w.text %} is-empty{% endif %}">{{ w.text|default:"—" }}</span></td>{% endfor %}
+        <td class="prr-plan-total"><b>{{ p.shown_total }}</b><span>{% if is_he %}כל התוכנית:{% else %}Whole plan:{% endif %} {{ p.total }}</span></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endif %}
 
 {% if rows %}
 <section class="table-card">
@@ -99,7 +147,7 @@
           </td>
         {% endfor %}
         <td><span class="status-pill {{ r.status_css }}">{{ r.status_label }}</span>
-          {% if r.short_later %}<a class="prr-later" href="?kind={{ kind }}&amp;from={{ r.short_later.from }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if product %}&amp;product={{ product|urlencode }}{% endif %}">{% if is_he %}חוסר ב{% else %}Short in {% endif %}{{ r.short_later.label }} · {{ r.short_later.date }}</a>{% endif %}</td>
+          {% if r.short_later %}<a class="prr-later" href="?kind={{ kind }}&amp;from={{ r.short_later.from }}{% if filter_query %}&amp;{{ filter_query }}{% endif %}">{% if is_he %}חוסר ב{% else %}Short in {% endif %}{{ r.short_later.label }} · {{ r.short_later.date }}</a>{% endif %}</td>
         <td class="prr-note">
           {% if can_edit_notes %}
           <textarea class="prr-note-input" dir="auto" rows="2" maxlength="{{ note_max_length }}" data-sku="{{ r.sku }}"

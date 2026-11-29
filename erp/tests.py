@@ -651,6 +651,75 @@ class PrrNoteTests(ScreenTestBase):
         self.assertEqual(self.save("x").status_code, 403)
 
 
+class PrrProductFilterTests(ScreenTestBase):
+    """The product filter takes typed SKUs, several at once, and shows what is planned of each."""
+
+    def screen(self, *products, **extra):
+        return self.client.get("/prr/", {"product": list(products), **extra})
+
+    def chosen(self, response):
+        return [p["sku"] for p in response.context["chosen"]]
+
+    def test_several_products_show_their_components_and_their_plan(self):
+        self.client.get("/prr/")
+        self.client.post("/master-work/", {"action": "plan", "plan_sku": "2001",
+                                           "plan_week": current_plan_start().isoformat(), "plan_qty": "40"})
+        response = self.screen("2001", "2002")
+        self.assertEqual(self.chosen(response), ["2001", "2002"])
+        for row in response.context["rows"]:
+            self.assertTrue({"2001", "2002"} & {str(p["sku"]) for p in row["parents"]})
+        plan = response.context["plan_rows"]
+        self.assertEqual([p["sku"] for p in plan], ["2001", "2002"])
+        self.assertEqual(plan[0]["weeks"][0]["text"], "40")
+        self.assertEqual(response.context["plan_unit"], 'ק"ג')
+        self.assertContains(response, "prr-plan-grid")
+
+    def test_a_product_clicked_in_the_plan_lists_only_its_components(self):
+        both = self.screen("2001", "2002")
+        link = both.context["plan_rows"][0]["url"]
+        self.assertIn("focus=2001", link)
+        narrowed = self.client.get(f"/prr/{link}")
+        self.assertEqual(narrowed.context["focus"], "2001")
+        for row in narrowed.context["rows"]:
+            self.assertIn("2001", {str(p["sku"]) for p in row["parents"]})
+        self.assertLess(len(narrowed.context["rows"]), len(both.context["rows"]))
+        # The plan keeps every chosen product, and the clicked one now leads back to all of them.
+        plan = narrowed.context["plan_rows"]
+        self.assertEqual([p["active"] for p in plan], [True, False])
+        self.assertNotIn("focus", plan[0]["url"])
+        self.assertIn("focus=2002", plan[1]["url"])
+        self.assertIn("focus=2001", narrowed.context["window"]["next"])
+        self.assertNotIn("focus", narrowed.context["chosen"][0]["remove_url"])
+        alone = self.screen("2001", focus="2001")
+        self.assertEqual((alone.context["focus"], alone.context["plan_rows"][0]["url"]), ("", ""))
+
+    def test_typed_skus_add_to_the_chosen_ones_and_stay_in_the_links(self):
+        response = self.screen("", "2002, 2001 2002")
+        self.assertEqual(self.chosen(response), ["2002", "2001"])
+        window = response.context["window"]
+        self.assertEqual([v for k, v in window["keep"] if k == "product"], ["2002", "2001"])
+        self.assertIn("product=2002&product=2001", window["next"])
+        self.assertNotIn("product=2001", response.context["chosen"][1]["remove_url"])
+        self.assertNotIn("product=", response.context["clear_url"])
+
+    def test_an_unknown_sku_and_one_of_the_other_tab_are_explained(self):
+        everything = len(self.screen().context["rows"])
+        response = self.screen("NOPE", "5001")
+        self.assertEqual((self.chosen(response), len(response.context["rows"])), ([], everything))
+        notices = response.context["product_notices"]
+        self.assertNotIn("url", notices[0])
+        self.assertEqual(notices[1]["url"], "?kind=packaging&product=5001")
+        packaging = self.screen("5001", kind="packaging")
+        self.assertEqual(self.chosen(packaging), ["5001"])
+        self.assertEqual(packaging.context["plan_unit"], "יח'")
+
+    def test_the_export_follows_every_chosen_product(self):
+        rows = len(self.screen("2001", "2002").context["rows"])
+        sheet = load_workbook(io.BytesIO(
+            self.client.get("/prr/export/?kind=production&product=2001&product=2002").content)).active
+        self.assertEqual(sheet.max_row, 2 + rows * 8)
+
+
 class YearPlanTests(ScreenTestBase):
     """The plan is stored by date and reaches a year ahead; screens show eight weeks of it."""
 
