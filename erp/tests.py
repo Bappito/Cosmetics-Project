@@ -1030,9 +1030,7 @@ class SmallFormulaQuantityTests(ScreenTestBase):
         conn.execute("UPDATE BOM SET req_weight_grams = 1.5 WHERE parent_sku = '2001' AND component_sku = '1003'")
         conn.commit()
         conn.close()
-        for url in ("/bom/tree/2001/", "/prr/?kind=production"):
-            with self.subTest(url=url):
-                self.assertContains(self.client.get(url), "1.5 g")
+        self.assertContains(self.client.get("/bom/tree/2001/"), "1.5 g")
 
 
 class PrrQuietWeekTests(ScreenTestBase):

@@ -118,7 +118,7 @@
           <div class="prr-name">{{ r.name }}</div>
         </td>
         <td class="prr-products">
-          {% for p in r.parents %}<div><span class="chip">{{ p.qty|safe }}</span> {{ p.sku }}</div>{% endfor %}
+          {% for p in r.parents %}<div>{{ p.sku }}</div>{% endfor %}
         </td>
         <td class="prr-supplier">{{ r.supplier }}</td>
         <td class="prr-stock">{{ r.stock|safe }}</td>
