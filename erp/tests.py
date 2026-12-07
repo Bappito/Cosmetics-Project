@@ -118,6 +118,7 @@ from django.urls import reverse
 from openpyxl import load_workbook
 
 from cosmetics_erp.services.excel import workbook_bytes
+from erp.bridge import open_erp_connection
 from cosmetics_erp.services.planning import current_plan_start
 from cosmetics_erp.services.schedule import set_week
 
@@ -273,6 +274,22 @@ class PurchaseOrderTests(ScreenTestBase):
         status = self.query("SELECT status FROM PurchaseOrders WHERE po_number=?", po_number)[0][0]
         self.assertEqual(status, "Received")
         self.assertEqual(self.query("SELECT COUNT(*) FROM Batches WHERE sku=? AND batch_no=?", sku, f"TEST-{sku}")[0][0], 1)
+
+    def test_an_order_received_in_another_tab_is_not_received_again(self):
+        po = self.query("SELECT po_number, sku FROM PurchaseOrders WHERE status NOT IN ('Received','Cancelled') ORDER BY po_id LIMIT 1")
+        if not po:
+            self.skipTest("demo data has no open purchase order")
+        po_number, sku = po[0]
+        self.client.post("/purchase-orders/", {
+            "action": "receipt_review", "po_number": po_number, "batch": f"TWICE-{sku}",
+            "expiry": (date.today() + timedelta(days=200)).isoformat(),
+        })
+        conn = open_erp_connection()
+        conn.execute("UPDATE PurchaseOrders SET status='Received' WHERE po_number=?", (po_number,))
+        conn.commit()
+        conn.close()
+        self.client.post("/purchase-orders/", {"action": "receipt_confirm", "confirmed": "1"})
+        self.assertEqual(self.query("SELECT COUNT(*) FROM Batches WHERE sku=? AND batch_no=?", sku, f"TWICE-{sku}")[0][0], 0)
 
     def test_po_edit_requires_review_before_save(self):
         response = self.client.get("/purchase-orders/")

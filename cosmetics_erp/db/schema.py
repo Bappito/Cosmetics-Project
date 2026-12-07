@@ -108,6 +108,8 @@ def init_db(conn: sqlite3.Connection):
         created_at TEXT,
         payload TEXT
     )""")
+    if "created_by" not in {r[1] for r in c.execute("PRAGMA table_info(TableBackups)")}:
+        c.execute("ALTER TABLE TableBackups ADD COLUMN created_by TEXT DEFAULT ''")
 
     c.execute("""CREATE TABLE IF NOT EXISTS AuditLog (
         audit_id INTEGER PRIMARY KEY AUTOINCREMENT,

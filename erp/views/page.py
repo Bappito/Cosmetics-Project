@@ -174,7 +174,7 @@ class Page:
     # Backups and undo
 
     def push_backup(self, scope: str, label: str) -> None:
-        self.backups.push_backup(scope, label)
+        self.backups.push_backup(scope, label, by=self.request.user.get_username())
 
     def last_backup(self, scope: str):
         return self.backups.last_backup(scope)

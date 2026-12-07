@@ -192,7 +192,7 @@ def _confirm(page: Page, post, kind: str, state: dict) -> bool:
             output_amount=quantity * 1000.0 if weight else float(quantity), output_is_weight=weight,
             now_d=datetime.now().strftime("%Y-%m-%d"), kg_display=quantity if weight else None,
             created_by=page.request.user.get_username(), note=post.get("note", "").strip()[:500],
-            before_changes=lambda: page.backups.push_backup("stock", label, commit=False),
+            before_changes=lambda: page.backups.push_backup("stock", label, commit=False, by=page.request.user.get_username()),
         )
     except StockChanged as exc:
         state["step"] = "lots"

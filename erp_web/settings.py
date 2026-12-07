@@ -20,6 +20,10 @@ if os.environ.get("CODESPACES") == "true":
     _host = f"{os.environ.get('CODESPACE_NAME', '')}-8000.{_domain}"
     ALLOWED_HOSTS += [_host, "localhost", "127.0.0.1"]
     CSRF_TRUSTED_ORIGINS += [f"https://{_host}", "https://localhost:8000", "http://localhost:8000"]
+if not DEBUG and SECRET_KEY == "dev-only-change-me":
+    raise RuntimeError("Set DJANGO_SECRET_KEY before running with DJANGO_DEBUG=0.")
+if DEBUG and os.environ.get("DJANGO_ALLOWED_HOSTS") and not os.environ.get("CODESPACES"):
+    raise RuntimeError("DJANGO_ALLOWED_HOSTS is set but DJANGO_DEBUG is not 0. Set DJANGO_DEBUG=0 when hosting.")
 # Behind the hosting proxy (HTTPS). Only when debug is off.
 if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

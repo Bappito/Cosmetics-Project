@@ -187,6 +187,10 @@ def _receipt_action(page: Page, action: str, open_rows: dict) -> None:
             page.error(L(f"אצווה {r['batch']} כבר קיימת למק\"ט {r['sku']}. ערוך/י את מספר האצווה.",
                          f"Batch {r['batch']} already exists for SKU {r['sku']}. Edit the batch number."))
             return
+        if r["po_number"] not in _open_orders(page):
+            page.clear_pending(PENDING_RECEIPT)
+            page.error(L("ההזמנה כבר אינה פתוחה. לא נשמר דבר.", "That order is no longer open. Nothing was saved."))
+            return
         page.push_backup("stock", f"{L('קבלת', 'Receive')} {r['po_number']}")
         page.inventory.add_batch(r["sku"], r["batch"], r["amount"], r["is_weight"], r["expiry"], "PO",
                                  supplier=r.get("supplier", ""), supplier_lot=r.get("supplier_lot", ""),

@@ -7,6 +7,7 @@ from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
+from cosmetics_erp.services.backups import UndoNotYours
 from cosmetics_erp.services.quick_command import CommandError, added_base_amount, check_unit_for_type, parse_command
 
 from .page import LANGS, THEMES, UNITS, Page, safe_next
@@ -44,7 +45,15 @@ def undo(request, screen: str, scope: str):
     with Page(request, screen, edit=True) as page:
         if scope not in ("stock", "schedule"):
             return HttpResponseNotAllowed([])
-        done = page.backups.undo_last(scope)
+        # Only an admin may undo a change another user made.
+        by = None if request.user.is_superuser else request.user.get_username()
+        try:
+            done = page.backups.undo_last(scope, by=by)
+        except UndoNotYours as exc:
+            who, change = exc.args
+            page.error(page.L(f"השינוי האחרון ({change}) נעשה על ידי {who}. רק הוא או מנהל יכולים לבטל אותו.",
+                              f"The last change ({change}) was made by {who}. Only they or an admin can undo it."))
+            return redirect(safe_next(request, reverse(screen)))
         if done:
             page.flash(page.L(f"שוחזר המצב שלפני: {done}", f"Restored the state before: {done}"))
         else:

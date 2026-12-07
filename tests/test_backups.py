@@ -30,3 +30,16 @@ def test_backup_and_undo_are_written_to_audit_log(conn):
     backups.undo_last("stock")
     actions = [r[0] for r in conn.execute("SELECT action FROM AuditLog ORDER BY audit_id").fetchall()]
     assert actions == ["Manual receipt 1001", "UNDO: Manual receipt 1001"]
+
+
+def test_undo_refuses_another_users_backup(conn):
+    import pytest
+    from cosmetics_erp.services.backups import UndoNotYours
+
+    backups = BackupService(conn)
+    backups.push_backup("stock", "Dan's receipt", by="dan")
+    with pytest.raises(UndoNotYours):
+        backups.undo_last("stock", by="anna")
+    assert backups.undo_last("stock", by="dan") == "Dan's receipt"
+    backups.push_backup("stock", "Dan again", by="dan")
+    assert backups.undo_last("stock") == "Dan again"  # by=None is the admin path
