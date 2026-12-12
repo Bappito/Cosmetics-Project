@@ -12,7 +12,6 @@ SCREENS = {
     "dashboard": ("לוח בקרה", "Dashboard"),
     "inventory": ("מחסנים (מלאי, תפוגה ורכש)", "Warehouses (stock, expiry & PO)"),
     "po_list": ("הזמנות רכש", "Purchase orders"),
-    "stock_summary": ("סיכום מלאי", "Stock summary"),
     "projects": ("פרויקטים", "Projects"),
     "alt_skus": ("מקטים חלופיים", "Alternative SKUs"),
     "shipments": ("משלוחים", "Shipments"),
@@ -26,6 +25,7 @@ SCREENS = {
     "packaging": ("2. סימולטור אריזה", "2. Packaging simulator"),
     "master_work": ("3. סימולטור עבודה מסכם", "3. Master work simulator"),
     "quick_command": ("סוכן פקודות מהיר", "Quick command agent"),
+    "work_order": ("הוספת עבודה", "Add work"),
     "audit": ("יומן שינויים", "Change log"),
     "prr": ("PRR — ייצור", "PRR — production"),
     "prr_packaging": ("PRR — אריזות", "PRR — packaging"),
@@ -47,7 +47,7 @@ VIEWER_PERMISSIONS = ["view_dashboard"]
 WAREHOUSE_PERMISSIONS = [
     "view_dashboard",
     "view_inventory", "edit_inventory",
-    "view_po_list", "view_stock_summary", "view_shipments", "view_scenarios", "edit_scenarios",
+    "view_po_list", "view_shipments", "view_scenarios", "edit_scenarios",
     "view_purchase_orders", "edit_purchase_orders",
 ]
 
@@ -73,7 +73,6 @@ NAV_LAYOUT = {
     "inventory": ("logistics", "warehouse"),
     "batches": ("logistics", "qr"),
     "po_list": ("logistics", "cart"),
-    "stock_summary": ("logistics", "chart"),
     "projects": ("product", "clipboard"),
     "alt_skus": ("product", "box"),
     "shipments": ("logistics", "truck"),
@@ -85,6 +84,7 @@ NAV_LAYOUT = {
     "production": ("planning", "factory"),
     "packaging": ("planning", "package"),
     "audit": ("ops", "history"),
+    "work_order": ("ops", "plus"),
     "prr": ("planning", "chart"),
     "prr_packaging": ("planning", "chart"),
 }

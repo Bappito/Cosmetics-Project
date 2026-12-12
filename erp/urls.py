@@ -1,12 +1,11 @@
 from django.urls import path
 
-from .views import batches, dashboard, exports, inventory, layout, operations, planning, purchasing, readiness, records, scenarios, stock, trace
+from .views import batches, dashboard, exports, inventory, layout, operations, planning, purchasing, readiness, records, scenarios, trace
 
 urlpatterns = [
     path("", dashboard.dashboard, name="dashboard"),
     path("inventory/", inventory.inventory, name="inventory"),
     path("po-list/", purchasing.po_list, name="po_list"),
-    path("stock-summary/", stock.stock_summary, name="stock_summary"),
     path("projects/", records.projects, name="projects"),
     path("alt-skus/", records.alt_skus, name="alt_skus"),
     path("shipments/", records.shipments, name="shipments"),
@@ -24,6 +23,7 @@ urlpatterns = [
     path("packaging/", planning.packaging, name="packaging"),
     path("master-work/", planning.master_work, name="master_work"),
     path("quick-command/", operations.quick_command, name="quick_command"),
+    path("work-order/", operations.work_order, name="work_order"),
     path("menu-order/", layout.menu_order, name="menu_order"),
     path("audit/", operations.audit, name="audit"),
     path("prr/", readiness.prr, name="prr"),

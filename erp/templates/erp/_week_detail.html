@@ -1,0 +1,28 @@
+{# The window of a week (or of the eight-week total): the share that can be made, what is missing, notes, arrivals. #}
+<div class="pop-group">
+  <div class="pop-row"><span>{% if is_he %}מתוכנן{% else %}Planned{% endif %}</span><b>{{ planned }}</b></div>
+  <div class="pop-row"><span>{% if is_he %}ניתן להכין בפועל{% else %}Can actually make{% endif %}</span><b>{{ makeable }}{% if pct is not None %} · {{ pct }}%{% endif %}</b></div>
+  {% if not ok %}<div class="pop-row"><span>{% if is_he %}חסר{% else %}Missing{% endif %}</span><b class="short">{{ missing }}</b></div>{% endif %}
+</div>
+{% if ok %}
+  <div class="pop-result prr-green">{% if is_he %}אין חוסרים, אפשר לייצר את הכול.{% else %}Nothing is missing. All of it can be made.{% endif %}</div>
+{% else %}
+  <div class="incoming-title">{% if is_he %}מה חסר ומתי צפוי להגיע:{% else %}What is missing and when it should arrive:{% endif %}</div>
+  {% for s in items %}
+    <div class="pop-shortage">
+      <div class="pop-row"><span>{{ s.kind }} {{ s.sku }} ({{ s.name }})</span><b class="short">{% if is_he %}חסר{% else %}Short{% endif %} {{ s.short|safe }}</b></div>
+      {% if s.note %}<div class="pop-note">{{ s.note }}</div>{% endif %}
+      {% include "erp/_arrivals.html" with arrivals=s.arrivals %}
+    </div>
+  {% empty %}
+    <div class="arrival-none">{% if is_he %}לא נמצא רכיב חסר. ייתכן שהעץ ריק.{% else %}No missing component found. The product tree may be empty.{% endif %}</div>
+  {% endfor %}
+{% endif %}
+{% if cook %}
+  <div class="incoming-title">{% if is_he %}יש לבשל מחומרי גלם:{% else %}To cook from raw materials:{% endif %}</div>
+  <ul>{% for c in cook %}<li>{{ c.sku }} ({{ c.name }}): <b>{{ c.amount|safe }}</b></li>{% endfor %}</ul>
+{% endif %}
+{% if arrivals %}
+  <div class="incoming-title">{% if is_he %}הגעות רכש השבוע:{% else %}PO arrivals this week:{% endif %}</div>
+  <ul>{% for a in arrivals %}<li>{{ a.sku }} ({{ a.name }}): <b>+{{ a.amount|safe }}</b>{% if a.dates %} · {{ a.dates }}{% endif %} ({{ a.pos|join:", " }})</li>{% endfor %}</ul>
+{% endif %}

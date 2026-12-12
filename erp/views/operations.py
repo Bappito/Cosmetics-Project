@@ -2,15 +2,18 @@
 from __future__ import annotations
 
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponseNotAllowed
+from django.http import HttpResponseNotAllowed, JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from cosmetics_erp.services.backups import UndoNotYours
+from cosmetics_erp.services.schedule import set_week
+from cosmetics_erp.services.work_order import kilograms_to_plan, work_needs
 from cosmetics_erp.services.quick_command import CommandError, added_base_amount, check_unit_for_type, parse_command
 
 from .page import LANGS, THEMES, UNITS, Page, safe_next
+from .weeks import week_index, week_name, week_options, week_start
 
 COMMAND_PENDING = "quick_command"
 
@@ -186,3 +189,98 @@ def _apply_command(page: Page) -> None:
         f"נוספו {pending['amount']:g} {pending['unit']} למק\"ט {pending['sku']}.",
         f"Added {pending['amount']:g} {pending['unit']} to SKU {pending['sku']}.",
     ))
+
+
+# Add work: enter finished units, see the bulk and packaging they need, put them in the plan.
+
+def _planned(conn, sku: str, day) -> float:
+    row = conn.execute("SELECT qty FROM PlanWeeks WHERE parent_sku = ? AND week_start = ?", (sku, day.isoformat())).fetchone()
+    return float(row[0]) if row else 0.0
+
+
+def _work_units(text: str) -> int | None:
+    try:
+        value = float(str(text).strip().replace(",", "."))
+    except ValueError:
+        return None
+    return int(value) if value >= 1 and value == int(value) and value < 10**9 else None
+
+
+def _add_work(page: Page, sku: str, units: int, index: int) -> bool:
+    """Add the units to the finished product's plan, and what must be cooked to the bulk's, in that week."""
+    L = page.L
+    needs = work_needs(page.conn, sku, units)
+    if needs is None:
+        page.error(L("בחר/י מוצר סופי.", "Choose a finished product."))
+        return False
+    day, name = week_start(page, index), week_name(page, index)
+    page.push_backup("schedule", f"{L('הוספת עבודה', 'Add work')} {sku} × {units} · {name}")
+    set_week(page.conn, sku, day, _planned(page.conn, sku, day) + units)
+    for line in needs["bulk"]:
+        kg = kilograms_to_plan(line["cook_g"])
+        if kg:
+            set_week(page.conn, line["sku"], day, round(_planned(page.conn, line["sku"], day) + kg, 1))
+    page.conn.commit()
+    page.flash(L(f"נוספה עבודה: {sku} × {units} לשבוע {name}.", f"Work added: {sku} × {units} in {name}."))
+    return True
+
+
+@login_required
+def work_order(request):
+    with Page(request, "work_order", edit=request.method == "POST") as page:
+        L = page.L
+        source = request.POST if request.method == "POST" else request.GET
+        sku = source.get("sku", "")
+        units = _work_units(source.get("units", "")) if source.get("units") else None
+        index = week_index(page, source.get("week", ""))
+        index = 0 if index is None else index
+
+        if request.method == "POST":
+            if units is None:
+                page.error(L("הכמות חייבת להיות מספר שלם של יחידות, לפחות 1.", "The quantity must be a whole number of units, at least 1."))
+            elif not source.get("confirmed"):
+                page.error(L("יש לאשר את ההוספה.", "Confirm the addition."))
+            elif _add_work(page, sku, units, index):
+                return redirect("work_order")
+            return redirect(f"{reverse('work_order')}?sku={sku}&units={source.get('units', '')}&week={source.get('week', '')}")
+
+        if "find" in request.GET:
+            q = request.GET["find"].strip()
+            like = "%" + q.replace("%", "").replace("_", "") + "%"
+            rows = page.conn.execute(
+                "SELECT sku, name FROM Catalog WHERE item_type = 'FG' AND (sku LIKE ? OR name LIKE ?) ORDER BY sku LIMIT 30", (like, like)).fetchall()
+            return JsonResponse([{"sku": r[0], "name": r[1]} for r in rows], safe=False)
+
+        needs = work_needs(page.conn, sku, units) if units else None
+        if source.get("units") and units is None:
+            page.error(L("הכמות חייבת להיות מספר שלם של יחידות, לפחות 1.", "The quantity must be a whole number of units, at least 1."))
+        picked = page.conn.execute("SELECT sku, name FROM Catalog WHERE item_type = 'FG' AND sku = ?", (sku,)).fetchone() if sku else None
+        view = None
+        if needs:
+            w = page.fmt
+            view = {
+                "sku": needs["sku"], "name": needs["name"], "units": needs["units"],
+                "bulk": [{**b, "need": w(b["need_g"], True), "stock": w(b["stock_g"], True), "cook": w(b["cook_g"], True),
+                          "plan": w(kilograms_to_plan(b["cook_g"]) * 1000.0, True) if b["cook_g"] else ""} for b in sorted(needs["bulk"], key=lambda x: (x["cook_g"] <= 0, x["sku"]))],
+                "packaging": [{**p, "need": w(p["need"], False), "stock": w(p["stock"], False), "short": w(p["short"], False),
+                               "ok": p["short"] <= 0} for p in sorted(needs["packaging"], key=lambda x: (x["short"] <= 0, x["sku"]))],
+                "raw": [{**r, "need": w(r["need_g"], True), "stock": w(r["stock_g"], True), "short": w(r["short_g"], True),
+                         "ok": r["short_g"] <= 0} for r in sorted(needs["raw"], key=lambda x: (x["short_g"] <= 0, x["sku"]))],
+                "any_short": any(p["short"] > 0 for p in needs["packaging"]) or any(r["short_g"] > 0 for r in needs["raw"]),
+                "pkg_short_count": sum(1 for p in needs["packaging"] if p["short"] > 0),
+                "raw_short_count": sum(1 for r in needs["raw"] if r["short_g"] > 0),
+                "bulk_total": w(sum(kilograms_to_plan(b["cook_g"]) * 1000.0 for b in needs["bulk"] if b["cook_g"]), True),
+            }
+        elif sku and units:
+            page.error(L("בחר/י מוצר סופי.", "Choose a finished product."))
+        return page.render(
+            "erp/work_order.html",
+            title=L("הוספת עבודה", "Add work"),
+            subtitle=L(
+                "הזן/י רק כמה יחידות של מוצר סופי רוצים. המערכת תחשב מעץ המוצר כמה בלק להכין וכמה אריזות צריך, ותוסיף לתכנון.",
+                "Enter only how many finished units you want. The system works out from the product tree how much bulk to make and which packaging is needed, and adds it to the plan.",
+            ),
+            picked=picked, sku=sku, units=source.get("units", ""), view=view,
+            week_groups=week_options(page, index), week_value=week_start(page, index).isoformat(),
+            week_label=week_name(page, index), undo_info=page.last_backup("schedule"),
+        )

@@ -36,6 +36,11 @@
   // Below the cell when it fits, otherwise on the side with more room; always inside the screen.
   function place(details) {
     var panel = panelOf(details);
+    // A side panel is placed by CSS: full height at the edge of the screen.
+    if (details.classList.contains('side-details')) {
+      panel.style.cssText = '';
+      return;
+    }
     var cell = (details.closest('td') || details).getBoundingClientRect();
     var screenW = document.documentElement.clientWidth;
     var screenH = document.documentElement.clientHeight;
@@ -114,7 +119,7 @@
   });
 
   function follow(e) {
-    if (!current) return;
+    if (!current || current.classList.contains('side-details')) return;
     if (e && e.target.nodeType === 1 && panelOf(current).contains(e.target)) return;
     if (cellIsVisible(current.closest('td') || current)) place(current);
     else close(current);

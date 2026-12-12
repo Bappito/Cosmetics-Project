@@ -7,6 +7,8 @@ orders come in during their ETA week.
 
 from __future__ import annotations
 
+from math import floor
+
 import pandas as pd
 
 from .planning import WEEKS
@@ -15,7 +17,7 @@ EPS = 1e-6
 
 
 def simulate_master_work(catalog: pd.DataFrame, bom: pd.DataFrame, fg_rows: list[dict], incoming: dict,
-                         fmt_qty) -> dict:
+                         fmt_qty, *, whole: bool = True) -> dict:
     """Return {(fg_sku, week): cell}.
 
     catalog: sku, name, item_type, qty_units, weight_grams.
@@ -23,7 +25,8 @@ def simulate_master_work(catalog: pd.DataFrame, bom: pd.DataFrame, fg_rows: list
     fg_rows: dicts with sku and W1..Wn (planned finished units; missing means none).
     fmt_qty(value, is_weight) formats a base-unit amount for display.
 
-    A cell holds planned, makeable, missing_fg, is_ok, shortages and arrivals.
+    A cell holds planned, makeable, missing, pct, is_ok, shortages and arrivals. ``whole=False`` plans a bulk
+    in kilograms: the quantities may have decimals and raw materials limit it.
     """
     cat = catalog.set_index("sku")
     names = cat["name"].to_dict()
@@ -46,7 +49,7 @@ def simulate_master_work(catalog: pd.DataFrame, bom: pd.DataFrame, fg_rows: list
 
         for fg in fg_rows:
             f_sku = fg["sku"]
-            planned = int(fg.get(w) or 0)
+            planned = int(fg.get(w) or 0) if whole else float(fg.get(w) or 0)
             sub = bom_by_parent.get(f_sku, [])
 
             # Arrivals for the components of this product, and for the components of its bulks.
@@ -83,6 +86,17 @@ def simulate_master_work(catalog: pd.DataFrame, bom: pd.DataFrame, fg_rows: list
                     if after < -EPS:
                         shortages.append({"kind": "pkg", "sku": c_sku, "name": c_name, "after": after, "is_weight": False})
 
+                elif line["comp_type"] == "RAW":
+                    # A bulk planned in kilograms: the formula's grams per kilogram.
+                    per_unit = float(line["req_weight_grams"] or 0)
+                    avail = rem_raw.get(c_sku, 0.0)
+                    can = max(0.0, avail) / per_unit if per_unit > 0 else planned
+                    makeable = min(makeable, can)
+                    after = avail - planned * per_unit
+                    rem_raw[c_sku] = after
+                    if after < -EPS:
+                        shortages.append({"kind": "raw", "sku": c_sku, "name": c_name, "after": after, "is_weight": True})
+
                 elif line["comp_type"] == "BULK":
                     per_unit_g = float(line["req_weight_grams"] or 0)
                     need_g = planned * per_unit_g
@@ -114,13 +128,21 @@ def simulate_master_work(catalog: pd.DataFrame, bom: pd.DataFrame, fg_rows: list
                     makeable = min(makeable, can_by_bulk)
                     after_b = avail_b - need_g
                     rem_bulk[c_sku] = after_b
-                    shortages.append({"kind": "bulk", "sku": c_sku, "name": c_name, "after": after_b, "is_weight": True})
+                    shortages.append({"kind": "bulk", "sku": c_sku, "name": c_name, "after": after_b, "is_weight": True,
+                                      "covered": not raw_short and max_kg >= extra_kg - EPS,
+                                      "cook_g": extra_kg * 1000.0, "raw_short": bool(raw_short)})
                     shortages.extend(raw_short)
 
+            missing = max(0, planned - makeable)
+            if not whole:  # kilograms: down to 0.1 kg, so the part never reads as more than can be made
+                makeable = min(planned, floor(makeable * 10 + EPS) / 10)
+                missing = round(planned - makeable, 1)
             cells[(f_sku, w)] = {
                 "planned": planned,
                 "makeable": makeable,
-                "missing": max(0, planned - makeable),
+                "missing": missing,
+                # Whole percent, rounded down: 99.6 % must not read as complete.
+                "pct": int(makeable * 100 // planned) if planned else None,
                 "is_ok": not shortages,
                 "shortages": shortages,
                 "arrivals": arrivals,

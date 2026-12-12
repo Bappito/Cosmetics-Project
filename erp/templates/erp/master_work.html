@@ -25,62 +25,7 @@
 
 <section class="block">
   <h2>{% if is_he %}טבלת סימולטור עבודה לפי מק"ט אב, חודשים ושבועות{% else %}Master work schedule & shortages by parent SKU{% endif %}</h2>
-  <p class="muted small">
-    <span class="legend-ok">{% if is_he %}ירוק = ניתן להכין את כל הכמות המתוכננת לשבוע זה{% else %}Green = all planned units can be made{% endif %}</span>
-    <span class="legend-short">{% if is_he %}אדום = חוסר בשבוע זה (פתח/י את התא לפירוט){% else %}Red = shortage in the week (open the cell for details){% endif %}</span>
-  </p>
-  {% include "erp/_week_nav.html" %}
-  <div class="table-wrap"><table class="matrix-table week-board">
-    <thead>
-      <tr><th rowspan="2">{% include "erp/_week_arrow.html" with url=window.step_previous step="prev" %}{% if is_he %}מק"ט אב ושם מוצר{% else %}Parent SKU & name{% endif %}</th>
-        {% for g in month_groups %}<th colspan="{{ g.span }}" class="month-head">{{ g.label }}</th>{% endfor %}
-        <th rowspan="2">{% include "erp/_week_arrow.html" with url=window.step_next step="next" %}{% if is_he %}סה"כ ב-8 השבועות (אפשרי מול מתוכנן){% else %}Makeable vs planned, these 8 weeks{% endif %}</th></tr>
-      <tr>{% for w in weeks %}<th{% if w.current %} class="is-current"{% endif %}>{{ w.label }}<span class="week-date">{{ w.date }}</span></th>{% endfor %}</tr>
-    </thead>
-    <tbody>
-    {% for r in rows %}
-      <tr>
-        <td class="parent-col">{{ r.label }}</td>
-        {% for c in r.weeks %}
-        <td class="week-cell {% if not c.planned %}stock-idle{% elif c.is_ok %}stock-ok{% else %}stock-short{% endif %}">
-          <details class="cell-details">
-            <summary>
-              {% if not c.planned %}<span class="cell-sub">{% if is_he %}אין תכנון{% else %}Nothing planned{% endif %}</span>{% else %}
-              <span class="cell-main"><span class="cell-label">{% if is_he %}אפשרי{% else %}Can make{% endif %}:</span> <span class="cell-qty">{{ c.makeable }} / {{ c.planned }} {{ u_label }}</span></span>
-              {% if c.is_ok %}<span class="cell-sub">{% if is_he %}מתוכנן{% else %}Planned{% endif %}: {{ c.planned }} {{ u_label }}</span>
-              {% else %}<span class="cell-sub short">{% if is_he %}חסר{% else %}Short{% endif %}: -{{ c.missing }} {{ u_label }}</span>{% endif %}
-              {% endif %}
-            </summary>
-            <div class="cell-breakdown">
-              <div class="cell-title">{{ r.sku }} | {{ c.title }}</div>
-              <div class="pop-group">
-                <div class="pop-row"><span>{% if is_he %}מתוכנן לשבוע{% else %}Planned{% endif %}</span><b>{{ c.planned }} {{ u_label }}</b></div>
-                <div class="pop-row"><span>{% if is_he %}ניתן להכין{% else %}Can make{% endif %}</span><b>{{ c.makeable }} {{ u_label }}</b></div>
-              </div>
-              {% if c.is_ok %}
-                <div class="pop-result prr-green">{% if is_he %}אין חוסרים בשבוע זה!{% else %}No shortages this week!{% endif %}</div>
-              {% else %}
-                <div class="incoming-title">{% if is_he %}מה חסר וכמה (מצטבר):{% else %}Missing components:{% endif %}</div>
-                {% for s in c.shortage_texts %}
-                  <div class="pop-shortage">
-                    <div class="pop-row"><span>{{ s.label }} {{ s.sku }} ({{ s.name }})</span><b class="short">{{ s.value|safe }}</b></div>
-                    {% include "erp/_arrivals.html" with arrivals=s.arrivals %}
-                  </div>
-                {% endfor %}
-              {% endif %}
-              {% if c.arrivals %}
-                <div class="incoming-title">{% if is_he %}הגעות רכש השבוע:{% else %}PO arrivals this week:{% endif %}</div>
-                <ul>{% for a in c.arrivals %}<li>{{ a.sku }} ({{ a.name }}): <b>+{{ a.amount|safe }}</b>{% if a.dates %} · {{ a.dates }}{% endif %} ({{ a.pos|join:", " }})</li>{% endfor %}</ul>
-              {% endif %}
-            </div>
-          </details>
-        </td>
-        {% endfor %}
-        <td class="{% if r.total_ok %}summary-ok{% else %}summary-short{% endif %}">{% if is_he %}אפשרי{% else %}Can make{% endif %}: {{ r.total_make }}<br><span class="small">{% if is_he %}מתוך{% else %}of{% endif %} {{ r.total_plan }} {{ u_label }}</span></td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table></div>
+  {% include "erp/_week_board.html" %}
 
   <p class="muted small">{% if is_he %}לעריכת כמה שבועות יחד: לשוניות קו הייצור והאריזה.{% else %}To edit several weeks at once, use the production line and packaging tabs.{% endif %}</p>
 

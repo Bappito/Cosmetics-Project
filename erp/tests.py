@@ -159,7 +159,7 @@ class ScreensRenderTests(ScreenTestBase):
     PAGES = [
         "/", "/inventory/", "/inventory/?tab=po", "/inventory/?tab=sup", "/inventory/?tab=edit",
         "/inventory/?tab=count", "/inventory/?tab=import&wh=BULK", "/inventory/?wh=PKG", "/inventory/?wh=FG",
-        "/po-list/", "/stock-summary/", "/projects/", "/alt-skus/", "/prr/?kind=packaging", "/prr/export/?kind=packaging&only=short", "/shipments/", "/scenarios/", "/production-planning/?view=packaging", "/purchase-orders/", "/mrp/", "/mrp/export/", "/batches/", "/batches/?tab=receipt",
+        "/po-list/", "/projects/", "/alt-skus/", "/prr/?kind=packaging", "/prr/export/?kind=packaging&only=short", "/shipments/", "/scenarios/", "/production-planning/?view=packaging", "/purchase-orders/", "/mrp/", "/mrp/export/", "/batches/", "/batches/?tab=receipt",
         "/batches/?tab=trace", "/bom/", "/bom/tree/2001/", "/bom/?mode=new", "/production/", "/packaging/?view=bulk",
         "/packaging/?view=pkg", "/master-work/", "/quick-command/", "/audit/",
     ]
@@ -307,6 +307,51 @@ class PurchaseOrderTests(ScreenTestBase):
         self.assertIsNotNone(self.client.session.get("pending:po"))
         self.client.post("/purchase-orders/", {"action": "po_confirm", "confirmed": "1"})
         self.assertEqual(self.query("SELECT supplier FROM PurchaseOrders WHERE po_number=?", po_number)[0][0], "Changed Supplier")
+
+    def test_save_on_a_new_row_adds_only_that_order(self):
+        before = self.query("SELECT COUNT(*) FROM PurchaseOrders")[0][0]
+        sku = self.client.get("/purchase-orders/").context["editable"][0]["sku"]
+        data = {"row_count": "1", "save_row": "0", "po_id_0": "", "po_number_0": "PO-ONE", "sku_0": sku, "supplier_0": "X",
+                "order_qty_units_0": "5", "eta_date_0": "2027-01-05", "status_0": "Draft"}
+        self.client.post("/purchase-orders/", data)
+        self.assertEqual(self.query("SELECT COUNT(*) FROM PurchaseOrders")[0][0], before + 1)
+        self.assertEqual(self.query("SELECT status FROM PurchaseOrders WHERE po_number='PO-ONE'"), [("Draft",)])
+        self.client.post("/purchase-orders/", data)  # the same number again is refused
+        self.assertEqual(self.query("SELECT COUNT(*) FROM PurchaseOrders")[0][0], before + 1)
+
+    def test_save_on_an_existing_row_changes_only_that_order(self):
+        rows = self.client.get("/purchase-orders/").context["editable"]
+        r = rows[0]
+        data = {"row_count": "1", "save_row": "0", "po_id_0": str(r["po_id"]), "po_number_0": r["po_number"], "sku_0": r["sku"],
+                "supplier_0": "Row Supplier", "order_qty_units_0": r["order_qty_units"], "order_weight_grams_0": r["order_weight_grams"],
+                "eta_date_0": r["eta_date"], "status_0": r["status"]}
+        count = self.query("SELECT COUNT(*) FROM PurchaseOrders")[0][0]
+        self.client.post("/purchase-orders/", data)
+        self.assertEqual(self.query("SELECT supplier FROM PurchaseOrders WHERE po_number=?", r["po_number"])[0][0], "Row Supplier")
+        self.assertEqual(self.query("SELECT COUNT(*) FROM PurchaseOrders")[0][0], count)
+        self.client.post("/purchase-orders/", {"delete_rows": "1", "row_count": "1", "delete_0": "1", "po_id_0": str(r["po_id"])})
+        self.assertEqual(self.query("SELECT COUNT(*) FROM PurchaseOrders")[0][0], count - 1)
+
+    def test_mark_arrived_receives_the_order_in_one_step(self):
+        conn = open_erp_connection()
+        po_number, sku = conn.execute("SELECT po_number, sku FROM PurchaseOrders WHERE status NOT IN ('Received','Cancelled') AND (order_qty_units > 0 OR order_weight_grams > 0) LIMIT 1").fetchone()
+        conn.close()
+        self.client.post("/purchase-orders/", {"quick_po": po_number})
+        self.assertEqual(self.query("SELECT status FROM PurchaseOrders WHERE po_number=?", po_number), [("Received",)])
+        self.assertTrue(self.query("SELECT 1 FROM Batches WHERE po_number=?", po_number))
+        self.client.post("/purchase-orders/", {"quick_po": po_number})  # a second click receives nothing more
+        self.assertEqual(self.query("SELECT COUNT(*) FROM Batches WHERE po_number=?", po_number)[0][0], 1)
+
+    def test_a_new_order_is_saved_as_a_draft(self):
+        response = self.client.get("/purchase-orders/")
+        self.assertTrue(response.context["suppliers"])
+        rows = response.context["editable"]
+        sku = rows[0]["sku"]
+        data = {"action": "po_review", "row_count": "1", "po_id_0": "", "po_number_0": "PO-NEW-1", "sku_0": sku,
+                "supplier_0": response.context["suppliers"][0], "order_qty_units_0": "5", "eta_date_0": "2027-01-05", "status_0": ""}
+        self.client.post("/purchase-orders/", data)
+        self.client.post("/purchase-orders/", {"action": "po_confirm", "confirmed": "1"})
+        self.assertEqual(self.query("SELECT status FROM PurchaseOrders WHERE po_number='PO-NEW-1'"), [("Draft",)])
 
 
 class MrpTests(ScreenTestBase):
@@ -1082,7 +1127,6 @@ class SampleDataCommandTests(ScreenTestBase):
         self.assertEqual(self.query("SELECT COUNT(*) FROM Catalog WHERE item_type = 'FG'"), [(6,)])
         self.assertEqual(self.query("SELECT COUNT(*) FROM PurchaseOrders"), [(25,)])
         self.assertEqual(self.query("SELECT COUNT(*) FROM Catalog WHERE primary_warehouse = 'WH_COLOR'"), [(5,)])
-        self.assertEqual(self.client.get("/stock-summary/").context["mismatches"], [])
         rows = self.client.get("/prr/").context["rows"]
         statuses = {week["status"] for row in rows for week in row["weeks"]}
         self.assertEqual(statuses, {"green", "yellow", "red", "none"})

@@ -1,0 +1,152 @@
+{% extends "erp/base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>{{ title }}</h1>
+  <p class="muted">{{ subtitle }}</p>
+</div>
+
+<form method="get" action="{% url 'work_order' %}" class="wo-order" id="wo-form">
+  <div class="wo-step"><span class="wo-num">1</span>
+    <div class="wo-field wo-product">{% if is_he %}מוצר סופי{% else %}Finished product{% endif %}
+      <div class="wo-combo">
+        <input type="search" id="wo-find" autocomplete="off" placeholder="{% if is_he %}חיפוש לפי מק״ט או שם…{% else %}Search by SKU or name…{% endif %}" value="{% if picked %}{{ picked.0 }} - {{ picked.1 }}{% endif %}" role="combobox" aria-expanded="false" aria-controls="wo-opts">
+        <input type="hidden" name="sku" value="{{ sku }}" required>
+        <ul id="wo-opts" class="wo-opts" role="listbox" hidden></ul>
+      </div>
+    </div>
+  </div>
+  <div class="wo-step"><span class="wo-num">2</span>
+    <div class="wo-field">{% if is_he %}כמה יחידות{% else %}How many units{% endif %}
+      <div class="wo-qty">
+        <button type="button" data-step="-100" aria-label="-100">−</button>
+        <input name="units" value="{{ units }}" inputmode="numeric" required aria-label="{% if is_he %}כמות יחידות{% else %}Units{% endif %}">
+        <button type="button" data-step="100" aria-label="+100">+</button>
+      </div>
+      <div class="wo-chips">
+        <button type="button" data-set="100">100</button><button type="button" data-set="500">500</button><button type="button" data-set="1000">1,000</button><button type="button" data-set="5000">5,000</button>
+      </div>
+    </div>
+  </div>
+  <div class="wo-step"><span class="wo-num">3</span>
+    <label class="wo-field">{% if is_he %}לאיזה שבוע{% else %}Which week{% endif %}
+      <select name="week">{% for g in week_groups %}<optgroup label="{{ g.month }}">{% for w in g.weeks %}<option value="{{ w.value }}"{% if w.selected %} selected{% endif %}>{{ w.name }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
+  </div>
+  <noscript><button type="submit" class="btn-primary">{% if is_he %}חשב מה צריך{% else %}Work out what is needed{% endif %}</button></noscript>
+</form>
+
+{% if view %}
+<section class="wo-result">
+  <h2 class="wo-title"><span class="wo-title-sku">{{ view.sku }}</span> {{ view.name }} <span class="wo-title-qty">× {{ view.units }} {{ u_label }}</span></h2>
+
+  <div class="wo-sum">
+    <div class="wo-sum-cell wo-sum-info"><span>{% if is_he %}בלק להכין{% else %}Bulk to make{% endif %}</span><b>{{ view.bulk_total }}</b></div>
+    <div class="wo-sum-cell {% if view.pkg_short_count %}wo-bad{% else %}wo-ok{% endif %}"><span>{% if is_he %}אריזות{% else %}Packaging{% endif %}</span><b>{% if view.pkg_short_count %}{% if is_he %}חסרות {{ view.pkg_short_count }}{% else %}{{ view.pkg_short_count }} short{% endif %}{% else %}{% if is_he %}מספיק במלאי{% else %}Enough in stock{% endif %}{% endif %}</b></div>
+    <div class="wo-sum-cell {% if view.raw_short_count %}wo-bad{% else %}wo-ok{% endif %}"><span>{% if is_he %}חומרי גלם{% else %}Raw materials{% endif %}</span><b>{% if view.raw_short_count %}{% if is_he %}חסרים {{ view.raw_short_count }}{% else %}{{ view.raw_short_count }} short{% endif %}{% else %}{% if is_he %}מספיק במלאי{% else %}Enough in stock{% endif %}{% endif %}</b></div>
+  </div>
+
+  <div class="wo-cards">
+    <section class="wo-card">
+      <h3>{% if is_he %}בלק להכין{% else %}Bulk to make{% endif %} <span class="wo-count"></span></h3>
+      <div class="wo-tools"><input type="search" class="wo-filter" placeholder="{% if is_he %}סנן ברשימה…{% else %}Filter this list…{% endif %}"><label class="wo-only"><input type="checkbox" class="wo-problems"> {% if is_he %}רק חריגים{% else %}Only items to act on{% endif %}</label></div>
+      <ul class="wo-list">{% for b in view.bulk %}
+        <li{% if b.cook_g %} data-act{% endif %}><div class="wo-name"><span class="wo-sku">{{ b.sku }}</span>{{ b.name }}<small>{% if is_he %}נדרש{% else %}needed{% endif %} {{ b.need|safe }} · {% if is_he %}במלאי{% else %}in stock{% endif %} {{ b.stock|safe }}</small></div>
+          {% if b.cook_g %}<span class="wo-badge wo-badge-info">{% if is_he %}להכין{% else %}Make{% endif %} {{ b.plan|safe }}</span>{% else %}<span class="wo-badge wo-badge-ok">{% if is_he %}יש במלאי{% else %}In stock{% endif %}</span>{% endif %}</li>
+      {% empty %}<li class="muted">{% if is_he %}לעץ המוצר אין בלק.{% else %}The product tree has no bulk.{% endif %}</li>{% endfor %}</ul>
+    </section>
+
+    <section class="wo-card">
+      <h3>{% if is_he %}אריזות{% else %}Packaging{% endif %} <span class="wo-count"></span></h3>
+      <div class="wo-tools"><input type="search" class="wo-filter" placeholder="{% if is_he %}סנן ברשימה…{% else %}Filter this list…{% endif %}"><label class="wo-only"><input type="checkbox" class="wo-problems"> {% if is_he %}רק חריגים{% else %}Only items to act on{% endif %}</label></div>
+      <ul class="wo-list">{% for p in view.packaging %}
+        <li{% if not p.ok %} data-act{% endif %}><div class="wo-name"><span class="wo-sku">{{ p.sku }}</span>{{ p.name }}<small>{% if is_he %}נדרש{% else %}needed{% endif %} {{ p.need|safe }} · {% if is_he %}במלאי{% else %}in stock{% endif %} {{ p.stock|safe }}</small></div>
+          {% if p.ok %}<span class="wo-badge wo-badge-ok">{% if is_he %}מספיק{% else %}Enough{% endif %}</span>{% else %}<span class="wo-badge wo-badge-bad">{% if is_he %}חסר{% else %}Short{% endif %} {{ p.short|safe }}</span>{% endif %}</li>
+      {% empty %}<li class="muted">{% if is_he %}לעץ המוצר אין אריזות.{% else %}The product tree has no packaging.{% endif %}</li>{% endfor %}</ul>
+    </section>
+
+    {% if view.raw %}
+    <section class="wo-card">
+      <h3>{% if is_he %}חומרי גלם לבלק שיוכן{% else %}Raw materials for the bulk{% endif %} <span class="wo-count"></span></h3>
+      <div class="wo-tools"><input type="search" class="wo-filter" placeholder="{% if is_he %}סנן ברשימה…{% else %}Filter this list…{% endif %}"><label class="wo-only"><input type="checkbox" class="wo-problems"> {% if is_he %}רק חריגים{% else %}Only items to act on{% endif %}</label></div>
+      <ul class="wo-list">{% for r in view.raw %}
+        <li{% if not r.ok %} data-act{% endif %}><div class="wo-name"><span class="wo-sku">{{ r.sku }}</span>{{ r.name }}<small>{% if is_he %}נדרש{% else %}needed{% endif %} {{ r.need|safe }} · {% if is_he %}במלאי{% else %}in stock{% endif %} {{ r.stock|safe }}</small></div>
+          {% if r.ok %}<span class="wo-badge wo-badge-ok">{% if is_he %}מספיק{% else %}Enough{% endif %}</span>{% else %}<span class="wo-badge wo-badge-bad">{% if is_he %}חסר{% else %}Short{% endif %} {{ r.short|safe }}</span>{% endif %}</li>
+      {% endfor %}</ul>
+    </section>
+    {% endif %}
+  </div>
+
+  <form method="post" action="{% url 'work_order' %}" class="wo-bar">
+    {% csrf_token %}
+    <input type="hidden" name="sku" value="{{ view.sku }}"><input type="hidden" name="units" value="{{ view.units }}"><input type="hidden" name="week" value="{{ week_value }}"><input type="hidden" name="confirmed" value="1">
+    <p class="wo-bar-text">
+      {% if is_he %}יתווסף לתכנון של <b>{{ week_label }}</b>: {{ view.units }} {{ u_label }}{% if view.bulk %} והבלק להכנה{% endif %}.{% else %}Added to the plan of <b>{{ week_label }}</b>: {{ view.units }} {{ u_label }}{% if view.bulk %} and the bulk to make{% endif %}.{% endif %}
+      {% if view.any_short %}<span class="wo-bar-warn">{% if is_he %}יש חוסרים: הם יופיעו בלוחות התכנון וב-PRR.{% else %}Some items are short: they will show on the planning boards and the PRR.{% endif %}</span>{% endif %}
+    </p>
+    <button type="submit" class="btn-primary">{% if is_he %}הוסף לתכנון{% else %}Add to the plan{% endif %}</button>
+  </form>
+</section>
+{% endif %}
+
+{% if undo_info %}
+<form method="post" action="{% url 'undo' 'work_order' 'schedule' %}" class="inline-form">
+  {% csrf_token %}<input type="hidden" name="next" value="{% url 'work_order' %}">
+  <button type="submit" class="btn-ghost">{% if is_he %}בטל פעולה אחרונה: {{ undo_info.1 }}{% else %}Undo last: {{ undo_info.1 }}{% endif %}</button>
+</form>
+{% endif %}
+
+<script>
+(function () {
+  var f = document.getElementById("wo-form");
+  if (!f) return;
+  var qty = f.elements.units, timer;
+  function go() { if (f.elements.sku.value && /^\d+$/.test(qty.value.replace(/[,\s]/g, ""))) f.submit(); }
+  function later() { clearTimeout(timer); timer = setTimeout(go, 500); }
+  function val() { return parseInt(qty.value.replace(/[,\s]/g, ""), 10) || 0; }
+  var find = document.getElementById("wo-find"), opts = document.getElementById("wo-opts"), pick = -1, ft;
+  function show(list) {
+    opts.innerHTML = ""; pick = -1;
+    list.forEach(function (r) { var li = document.createElement("li"); li.setAttribute("role", "option"); li.dataset.sku = r.sku; li.textContent = r.sku + " - " + r.name; opts.appendChild(li); });
+    if (!list.length) { var n = document.createElement("li"); n.className = "wo-none"; n.textContent = document.documentElement.lang === "he" ? "לא נמצא מוצר" : "No product found"; opts.appendChild(n); }
+    opts.hidden = false; find.setAttribute("aria-expanded", "true");
+  }
+  function choose(li) { if (!li || !li.dataset.sku) return; f.elements.sku.value = li.dataset.sku; find.value = li.textContent; opts.hidden = true; go(); }
+  find.addEventListener("input", function () {
+    f.elements.sku.value = ""; clearTimeout(ft);
+    ft = setTimeout(function () { fetch("?find=" + encodeURIComponent(find.value.trim()), { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(show); }, 200);
+  });
+  find.addEventListener("focus", function () { if (!f.elements.sku.value) find.dispatchEvent(new Event("input")); else find.select(); });
+  find.addEventListener("keydown", function (e) {
+    var items = [].slice.call(opts.querySelectorAll("[data-sku]"));
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); pick = Math.max(0, Math.min(items.length - 1, pick + (e.key === "ArrowDown" ? 1 : -1))); items.forEach(function (x, i) { x.classList.toggle("on", i === pick); }); if (items[pick]) items[pick].scrollIntoView({ block: "nearest" }); }
+    else if (e.key === "Enter") { e.preventDefault(); choose(items[pick < 0 ? 0 : pick]); }
+    else if (e.key === "Escape") { opts.hidden = true; }
+  });
+  opts.addEventListener("mousedown", function (e) { e.preventDefault(); choose(e.target.closest("li")); });
+  document.addEventListener("click", function (e) { if (!e.target.closest(".wo-combo")) opts.hidden = true; });
+  f.addEventListener("submit", function (e) { if (!f.elements.sku.value) { e.preventDefault(); find.focus(); } });
+  document.querySelectorAll(".wo-card").forEach(function (card) {
+    var q = card.querySelector(".wo-filter"), only = card.querySelector(".wo-problems"), rows = [].slice.call(card.querySelectorAll(".wo-list li[data-act], .wo-list li:not([data-act])"));
+    if (rows.length > 8) only.checked = rows.some(function (r) { return r.hasAttribute("data-act"); });
+    if (rows.length <= 8) card.querySelector(".wo-tools").hidden = true;
+    function apply() {
+      var t = q.value.trim().toLowerCase(), shown = 0;
+      rows.forEach(function (r) { var ok = (!t || r.textContent.toLowerCase().indexOf(t) > -1) && (!only.checked || r.hasAttribute("data-act")); r.hidden = !ok; if (ok) shown++; });
+      card.querySelector(".wo-count").textContent = shown + " / " + rows.length;
+    }
+    q.addEventListener("input", apply); only.addEventListener("change", apply); apply();
+  });
+  f.elements.sku.addEventListener("change", go);
+  f.elements.week.addEventListener("change", go);
+  qty.addEventListener("input", later);
+  f.addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-step],button[data-set]");
+    if (!b) return;
+    qty.value = b.dataset.set ? b.dataset.set : Math.max(1, val() + parseInt(b.dataset.step, 10));
+    later();
+  });
+})();
+</script>
+{% endblock %}

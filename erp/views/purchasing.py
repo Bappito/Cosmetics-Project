@@ -25,7 +25,6 @@ PO_FIELDS = [
     "po_id", "po_number", "sku", "supplier", "order_qty_units", "order_weight_grams",
     "unit_price", "order_date", "eta_date", "target_wh", "status",
 ]
-EDIT_NEW_ROWS = 3
 PENDING_PO = "po"
 PENDING_RECEIPT = "receipt"
 
@@ -45,15 +44,17 @@ def _num(text: str):
 
 # Editor
 
-def _parse_po_post(page: Page, post, cat_skus: set[str]):
+def _parse_po_post(page: Page, post, cat_skus: set[str], only: list[int] | None = None):
     """Read the PO editor rows. Returns (rows to keep, validation errors)."""
     L = page.L
     count = int(post.get("row_count", "0") or 0)
     rows = []
-    for i in range(count):
+    for i in range(count) if only is None else only:
         if post.get(f"delete_{i}"):
             continue
         row = {f: post.get(f"{f}_{i}", "").strip() for f in PO_FIELDS}
+        if not row["po_id"]:
+            row["status"] = row["status"] or "Draft"  # a new order waits as a draft until someone confirms it
         if not any(row[f] for f in ("po_number", "sku", "supplier", "order_qty_units", "order_weight_grams", "eta_date")):
             continue
         rows.append(row)
@@ -118,6 +119,45 @@ def _save_po(page: Page, rows: list[dict]) -> None:
     for removed in existing - kept:
         conn.execute("DELETE FROM PurchaseOrders WHERE po_id=?", (removed,))
     conn.commit()
+
+
+def _po_save_row(page: Page, index: int) -> None:
+    """Save one row straight away: update it if it is an existing order, add it (as a draft) if it is new."""
+    L = page.L
+    post = page.request.POST
+    cat_skus = {r[0] for r in page.conn.execute("SELECT sku FROM Catalog").fetchall()}
+    rows, errors = _parse_po_post(page, post, cat_skus, only=[index])
+    if not rows:
+        errors.append(L("מלא/י את פרטי ההזמנה לפני השמירה.", "Fill in the order before saving it."))
+    row_id = int(post.get(f"po_id_{index}") or 0) or None
+    if rows and page.conn.execute("SELECT 1 FROM PurchaseOrders WHERE po_number = ? AND po_id IS NOT ?", (rows[0]["po_number"], row_id)).fetchone():
+        errors.append(L(f"הזמנה {rows[0]['po_number']} כבר קיימת.", f"Order {rows[0]['po_number']} already exists."))
+    if errors:
+        for e in errors:
+            page.error(e)
+        return
+    r = rows[0]
+    values = (r["po_number"], r["sku"], r["supplier"], _num(r["order_qty_units"]) or 0.0, _num(r["order_weight_grams"]) or 0.0,
+              _num(r["unit_price"]) or 0.0, r["order_date"], r["eta_date"], r["target_wh"] or "WH_RAW", r["status"])
+    page.push_backup("stock", L("שמירת הזמנת רכש", "PO save"))
+    if row_id and page.conn.execute("SELECT 1 FROM PurchaseOrders WHERE po_id = ?", (row_id,)).fetchone():
+        page.conn.execute("UPDATE PurchaseOrders SET po_number=?, sku=?, supplier=?, order_qty_units=?, order_weight_grams=?, unit_price=?, order_date=?, eta_date=?, target_wh=?, status=? WHERE po_id=?", (*values, row_id))
+    else:
+        page.conn.execute("INSERT INTO PurchaseOrders (po_number, sku, supplier, order_qty_units, order_weight_grams, unit_price, order_date, eta_date, target_wh, status) VALUES (?,?,?,?,?,?,?,?,?,?)", values)
+    page.conn.commit()
+    page.flash(L(f"הזמנה {r['po_number']} נשמרה ({r['status']}).", f"Order {r['po_number']} saved ({r['status']})."))
+
+
+def _po_delete_checked(page: Page) -> None:
+    post = page.request.POST
+    ids = [int(post[f"po_id_{i}"]) for i in range(int(post.get("row_count", "0") or 0))
+           if post.get(f"delete_{i}") and post.get(f"po_id_{i}", "").isdigit()]
+    if not ids:
+        return
+    page.push_backup("stock", page.L("מחיקת הזמנות רכש", "PO delete"))
+    page.conn.executemany("DELETE FROM PurchaseOrders WHERE po_id = ?", [(i,) for i in ids])
+    page.conn.commit()
+    page.flash(page.L(f"נמחקו {len(ids)} הזמנות.", f"{len(ids)} order(s) deleted."))
 
 
 def _po_action(page: Page, action: str) -> None:
@@ -214,6 +254,21 @@ def _receipt_action(page: Page, action: str, open_rows: dict) -> None:
                      f"Order {r['po_number']} received: batch {r['batch']}, expiry {r['expiry'] or 'none'}."))
     elif action == "cancel":
         page.clear_pending(PENDING_RECEIPT)
+    elif action == "quick":
+        # One click from the order's row: the batch number is generated, expiry is a year out (none for packaging).
+        po = open_rows.get(post.get("quick_po", ""))
+        if not po:
+            page.error(L("ההזמנה כבר אינה פתוחה.", "That order is no longer open."))
+            return
+        data = post.copy()
+        data.update({"po_number": post["quick_po"], "confirmed": "1", "expiry": (date.today() + timedelta(days=365)).isoformat()})
+        if po["item_type"] == "PKG":
+            data["no_expiry"] = "1"
+        page.clear_pending(PENDING_RECEIPT)
+        page.request.POST = data
+        _receipt_action(page, "review", open_rows)
+        if page.pending(PENDING_RECEIPT):
+            _receipt_action(page, "confirm", open_rows)
 
 
 def _open_orders(page: Page) -> dict:
@@ -238,7 +293,13 @@ def purchase_orders(request):
     if request.method == "POST":
         with Page(request, "purchase_orders", edit=True) as page:
             action = request.POST.get("action", "")
-            if action.startswith("po_"):
+            if request.POST.get("quick_po"):
+                _receipt_action(page, "quick", _open_orders(page))
+            elif request.POST.get("save_row", "").isdigit():
+                _po_save_row(page, int(request.POST["save_row"]))
+            elif request.POST.get("delete_rows"):
+                _po_delete_checked(page)
+            elif action.startswith("po_"):
                 _po_action(page, action[3:])
             elif action.startswith("receipt_"):
                 _receipt_action(page, action[8:], _open_orders(page))
@@ -272,11 +333,11 @@ def purchase_orders(request):
         review = page.pending(PENDING_PO)
         editable = None
         if not review:
-            editable = _po_rows_from_db(page.conn) + [dict.fromkeys(PO_FIELDS, "") for _ in range(EDIT_NEW_ROWS)]
+            editable = _po_rows_from_db(page.conn)
         receipt_orders = _open_orders(page)
         receipt = page.pending(PENDING_RECEIPT)
         receipt_view = None
-        if receipt_orders:
+        if receipt_orders and (request.GET.get("po") or receipt):  # shown only after "Mark arrived" on a row
             selected = request.GET.get("po") or (receipt["po_number"] if receipt else next(iter(receipt_orders)))
             if selected not in receipt_orders:
                 selected = next(iter(receipt_orders))
@@ -303,6 +364,8 @@ def purchase_orders(request):
             statuses=sorted(open_df["status"].dropna().unique()),
             po_statuses=PO_STATUSES,
             editable=editable,
+            suppliers=[r[0] for r in page.conn.execute("SELECT DISTINCT supplier FROM PurchaseOrders WHERE supplier IS NOT NULL AND supplier != '' ORDER BY supplier")],
+            blank_row={"status": "Draft"},
             po_review=review,
             receipt_orders=list(receipt_orders),
             receipt=receipt,

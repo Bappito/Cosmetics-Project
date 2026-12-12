@@ -1,0 +1,57 @@
+{# The week board of the three planning tabs. Needs: rows, weeks, month_groups, window. #}
+<p class="muted small board-legend">
+  <span class="legend-ok">{% if is_he %}ירוק = אפשר לייצר הכול{% else %}Green = all can be made{% endif %}</span>
+  <span class="legend-part">{% if is_he %}כתום = רק חלק{% else %}Amber = only part{% endif %}</span>
+  <span class="legend-short">{% if is_he %}אדום = אי אפשר{% else %}Red = none can be made{% endif %}</span>
+  <span>{% if is_he %}במשבצת: מתוכנן, ומתחתיו האחוז שאפשר לייצר. לחיצה מציגה מה חסר, הערות והגעות משוערות.{% else %}In a tile: the planned amount, then the share that can be made. Click for what is missing, notes and expected arrivals.{% endif %}</span>
+</p>
+{% include "erp/_week_nav.html" %}
+<div class="table-wrap"><table class="matrix-table week-board">
+  <thead>
+    <tr><th rowspan="2">{% include "erp/_week_arrow.html" with url=window.step_previous step="prev" %}{% if is_he %}מק"ט אב ושם מוצר{% else %}Parent SKU & name{% endif %}</th>
+      {% for g in month_groups %}<th colspan="{{ g.span }}" class="month-head">{{ g.label }}</th>{% endfor %}
+      <th rowspan="2">{% include "erp/_week_arrow.html" with url=window.step_next step="next" %}{% if is_he %}סה"כ ב-8 השבועות{% else %}Total, these 8 weeks{% endif %}</th></tr>
+    <tr>{% for w in weeks %}<th{% if w.current %} class="is-current"{% endif %}>{{ w.label }}<span class="week-date">{{ w.date }}</span></th>{% endfor %}</tr>
+  </thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td class="parent-col">{{ r.label }}<span class="parent-unit">{{ r.unit }}</span></td>
+      {% for c in r.weeks %}
+      <td class="week-cell {% if c.state == 'idle' %}stock-idle{% elif c.state == 'ok' %}stock-ok{% elif c.pct %}stock-part{% else %}stock-short{% endif %}">
+        <details class="cell-details side-details">
+          <summary>
+            {% if c.state == 'idle' %}<span class="wk-idle" title="{% if is_he %}אין תכנון{% else %}Nothing planned{% endif %}">&ndash;</span>{% else %}
+            <span class="wk-planned">{{ c.planned_num }}</span>
+            <span class="wk-bar" aria-hidden="true"><i style="width: {{ c.pct }}%"></i></span>
+            <span class="wk-pct">{{ c.pct }}%</span>
+            {% if not c.is_ok %}<span class="wk-miss">{% if is_he %}חסר{% else %}short{% endif %} {{ c.missing_num }}</span>{% endif %}
+            {% endif %}
+          </summary>
+          <div class="cell-breakdown">
+            <div class="cell-title">{{ r.sku }} | {{ c.title }}</div>
+            {% include "erp/_week_detail.html" with planned=c.planned_text makeable=c.makeable_text pct=c.pct ok=c.is_ok missing=c.missing_text items=c.missing_items cook=c.cook arrivals=c.arrivals %}
+          </div>
+        </details>
+      </td>
+      {% endfor %}
+      <td class="week-cell total-cell {% if not r.total_pct and r.total_pct != 0 %}stock-idle{% elif r.total_ok %}stock-ok{% elif r.total_pct %}stock-part{% else %}stock-short{% endif %}">
+        <details class="cell-details side-details">
+          <summary>
+            {% if r.total_pct is not None %}
+            <span class="wk-planned">{{ r.total_plan_num }}</span>
+            <span class="wk-bar" aria-hidden="true"><i style="width: {{ r.total_pct }}%"></i></span>
+            <span class="wk-pct">{{ r.total_pct }}%</span>
+            {% if not r.total_ok %}<span class="wk-miss">{% if is_he %}חסר{% else %}short{% endif %} {{ r.total_missing_num }}</span>{% endif %}
+            {% else %}<span class="wk-idle">&ndash;</span>{% endif %}
+          </summary>
+          <div class="cell-breakdown">
+            <div class="cell-title">{{ r.sku }} | {% if is_he %}סיכום 8 השבועות{% else %}Summary of the 8 weeks{% endif %}</div>
+            {% include "erp/_week_detail.html" with planned=r.total_plan_text makeable=r.total_make_text pct=r.total_pct ok=r.total_ok missing=r.total_missing_text items=r.total_items %}
+          </div>
+        </details>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>

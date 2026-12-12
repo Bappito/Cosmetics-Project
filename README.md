@@ -108,7 +108,6 @@ Permissions added after a group was created are not given to it automatically. C
 | Dashboard | `/` | Opening page: five tiles that work as tabs (expired batches, batches expiring in 30 days, open purchase orders, what can be packed now, profit per finished product), each showing its table, and the week the plan starts in. It opens on the expired batches when there are any. |
 | Warehouses | `/inventory/` | Four tabs (raw materials, bulk, packaging, ready material): stock, expiry, suppliers, catalog editing, physical count and ERP import. |
 | Purchase orders | `/po-list/` | Read-only list of every order, with search and a status filter. |
-| Stock summary | `/stock-summary/` | Totals by warehouse and item type, and the check of catalog balances against batches. |
 | Shipments | `/shipments/` | Shipments by customer, shipment type and status (demo data). |
 | Projects | `/projects/` | Projects linked to a finished product (demo data). |
 | Alternative SKUs | `/alt-skus/` | Replacement SKUs in priority order (demo data). |

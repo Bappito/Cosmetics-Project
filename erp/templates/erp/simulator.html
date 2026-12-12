@@ -34,20 +34,8 @@
 
 {# Weekly plan by parent SKU #}
 <section class="block">
-  <h2>{% if is_he %}מק"ט אב ותוכנית ייצור מתוכננת{% else %}Parent SKU planned schedule{% endif %}</h2>
-  {% include "erp/_week_nav.html" %}
-  <div class="table-wrap"><table class="matrix-table prr-table plan-table">
-    <thead>
-      <tr><th rowspan="2">{% include "erp/_week_arrow.html" with url=window.step_previous step="prev" %}{% if is_he %}מק"ט אב ותוכנית ייצור מתוכננת{% else %}Parent SKU planned schedule{% endif %}</th>
-        {% for g in month_groups %}<th colspan="{{ g.span }}" class="month-head">{{ g.label }}</th>{% endfor %}<th rowspan="2">{% include "erp/_week_arrow.html" with url=window.step_next step="next" %}{% if is_he %}סה"כ ב-8 השבועות{% else %}Total in these 8 weeks{% endif %}</th></tr>
-      <tr>{% for w in weeks %}<th{% if w.current %} class="is-current"{% endif %}>{{ w.label }}<span class="week-date">{{ w.date }}</span></th>{% endfor %}</tr>
-    </thead>
-    <tbody>
-    {% for r in weekly_table %}
-      <tr><td class="parent-col">{{ r.label|sku_only }}</td>{% for w in r.weeks %}<td{% if w.zero %} class="is-zero"{% endif %}><b>{{ w.qty }}</b> <span class="cell-unit">{{ parent_unit }}</span></td>{% endfor %}<td class="plan-total"><b>{{ r.total }}</b> <span class="cell-unit">{{ parent_unit }}</span></td></tr>
-    {% endfor %}
-    </tbody>
-  </table></div>
+  <h2>{% if is_he %}תוכנית ייצור שבועית: מתוכנן מול מה שאפשר לייצר{% else %}Weekly plan: planned vs what can be made{% endif %}</h2>
+  {% include "erp/_week_board.html" %}
 
   <details>
     <summary>{% if is_he %}עריכת שמונת השבועות המוצגים{% else %}Edit the eight weeks shown{% endif %}</summary>

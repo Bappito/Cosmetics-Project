@@ -47,3 +47,23 @@ def test_week_labels_show_real_dates():
     hebrew = build_plan_periods(True, date(2026, 11, 22))
     assert hebrew[0][2] == "שבוע 48"
     assert hebrew[0][1] == "נובמבר 2026"
+
+
+def test_work_needs_gives_bulk_packaging_and_raw_for_the_units(conn):
+    from cosmetics_erp.services.work_order import kilograms_to_plan, work_needs
+
+    conn.executescript("""
+        INSERT INTO Catalog (sku, name, item_type, qty_units, weight_grams) VALUES
+            ('WF', 'Finished', 'FG', 0, 0), ('WB', 'Bulk', 'BULK', 0, 20000),
+            ('WP', 'Bottle', 'PKG', 30, 0), ('WR', 'Raw', 'RAW', 0, 1000);
+        INSERT INTO BOM (parent_sku, component_sku, comp_type, req_qty_units, req_weight_grams) VALUES
+            ('WF', 'WB', 'BULK', 0, 500), ('WF', 'WP', 'PKG', 1, 0), ('WB', 'WR', 'RAW', 0, 100);
+    """)
+    needs = work_needs(conn, "WF", 100)
+    assert needs["bulk"][0]["need_g"] == 50_000
+    assert needs["bulk"][0]["cook_g"] == 30_000          # 50 kg needed, 20 kg in stock
+    assert needs["packaging"][0]["need"] == 100 and needs["packaging"][0]["short"] == 70
+    assert needs["raw"][0]["need_g"] == 3000              # 100 g per kg of bulk, for the 30 kg to make
+    assert needs["raw"][0]["short_g"] == 2000
+    assert kilograms_to_plan(30_050) == 30.1              # rounded up to 0.1 kg
+    assert work_needs(conn, "WB", 1) is None              # a bulk is not a finished product

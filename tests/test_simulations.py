@@ -119,3 +119,18 @@ def test_readiness_arrival_after_the_need_does_not_help():
     rows = [bom_row("PK1", "PKG", "F1", per_unit=10, stock=10, W1=2)]  # needs 20 in W1
     incoming = {("PK1", "W2"): {"amt": 50.0, "pos": ["PO-9"]}}          # lands only in W2
     assert readiness(rows, incoming)["cells"][0][0]["status"] == SHORT
+
+
+def test_master_work_gives_percent_and_limits_a_bulk_by_raw_material():
+    catalog = pd.DataFrame([
+        {"sku": "B1", "name": "Bulk", "item_type": "BULK", "qty_units": 0, "weight_grams": 0},
+        {"sku": "R1", "name": "Raw", "item_type": "RAW", "qty_units": 0, "weight_grams": 3000},
+    ])
+    bom = pd.DataFrame([{"parent_sku": "B1", "component_sku": "R1", "comp_type": "RAW",
+                         "req_qty_units": 0, "req_weight_grams": 500}])  # 500 g of R1 per kg of B1
+    plan = [{"sku": "B1", **dict(WEEKLY, W1=10.0)}]
+    cell = simulate_master_work(catalog, bom, plan, {}, lambda v, is_w: f"{v:g}", whole=False)[("B1", "W1")]
+    assert cell["makeable"] == 6.0            # 3000 g covers 6 kg
+    assert cell["missing"] == 4.0
+    assert cell["pct"] == 60
+    assert cell["shortages"][0]["sku"] == "R1"

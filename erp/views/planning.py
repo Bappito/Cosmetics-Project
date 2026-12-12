@@ -211,6 +211,7 @@ def _simulator_get(page: Page, request, screen: str, kind: str):
         kind=kind,
         planner=_planner_context(page, sched, parent_unit, window),
         weekly_table=_weekly_table(sched, window),
+        rows=_board(page, sched, window, whole=kind == "packaging", unit=parent_unit),
         schedule_review=_review(page, page.pending(f"{PENDING_SCHEDULE}_{screen}")),
         window=window,
         weeks=window["weeks"],
@@ -259,48 +260,6 @@ def master_work(request):
         L = page.L
         sched = _schedule_frame(page, "FG")
         window = window_for(page, request.GET)
-        catalog = pd.read_sql("SELECT sku, name, item_type, qty_units, weight_grams FROM Catalog", page.conn)
-        bom = pd.read_sql("SELECT * FROM BOM", page.conn)
-        incoming = page.inventory.get_incoming_map()
-        cells = simulate_master_work(catalog, bom, sched.to_dict("records"), incoming, page.fmt)
-
-        arrivals = open_arrivals(page)
-        due = {(sku, o["po"]): o["date"] for sku, orders in arrivals.items() for o in orders}
-
-        rows = []
-        for r in sched.to_dict("records"):
-            week_cells = []
-            total_plan = total_make = 0
-            for w_idx in window["indexes"]:
-                cell = cells[(r["sku"], WEEKS[w_idx])]
-                total_plan += cell["planned"]
-                total_make += cell["makeable"]
-                week_cells.append({
-                    "planned": cell["planned"],
-                    "makeable": cell["makeable"],
-                    "missing": cell["missing"],
-                    "is_ok": cell["is_ok"],
-                    "title": week_name(page, w_idx),
-                    "shortages": cell["shortages"],
-                    "arrivals": [
-                        {**a, "dates": ", ".join(dict.fromkeys(
-                            due[(a["sku"], po)] for po in a["pos"] if (a["sku"], po) in due))}
-                        for a in cell["arrivals"]
-                    ],
-                    "shortage_texts": [
-                        {"label": s["kind"], "sku": s["sku"], "name": s["name"], "value": page.fmt(s["after"], s["is_weight"]),
-                         "arrivals": arrivals_for_week(page, arrivals.get(s["sku"], []), w_idx)}
-                        for s in cell["shortages"]
-                    ],
-                })
-            rows.append({
-                "sku": r["sku"],
-                "label": r["parent_label"],
-                "weeks": week_cells,
-                "total_plan": total_plan,
-                "total_make": total_make,
-                "total_ok": total_make >= total_plan,
-            })
         return page.render(
             "erp/master_work.html",
             title=L("3. סימולטור עבודה מסכם", "3. Master work simulator"),
@@ -308,15 +267,99 @@ def master_work(request):
             window=window,
             here=request.get_full_path(),
             subtitle=L(
-                "לכל מק\"ט אב מוצג כמה יחידות מתוכנן לייצר בכל שבוע, כמה אפשר להכין בפועל, ומתי יווצר חוסר. לחץ על תא שבועי כדי לראות מה חסר.",
-                "For each parent SKU: planned units per week, how many can actually be made, and when shortages occur. Open a weekly cell to see what is missing.",
+                "לכל מק\"ט אב מוצג כמה יחידות מתוכנן לייצר בכל שבוע, כמה אחוז מזה אפשר להכין בפועל, ומתי יווצר חוסר. לחץ על שבוע או על הסכום כדי לראות מה חסר, הערות והגעות משוערות.",
+                "For each parent SKU: planned units per week, what percent can actually be made, and when shortages occur. Click a week or the total to see what is missing, the notes and the expected arrivals.",
             ),
             planner=_planner_context(page, sched, page.u_label, window),
             weeks=window["weeks"],
-            rows=rows,
+            rows=_board(page, sched, window, whole=True, unit=page.u_label),
             schedule_review=_review(page, page.pending(f"{PENDING_SCHEDULE}_master_work")),
             u_label=page.u_label,
         )
+
+
+KIND_LABELS = {"pkg": ("אריזה", "Packaging"), "bulk": ("בלק", "Bulk"), "raw": ("חומר גלם", "Raw material")}
+
+
+def _board(page: Page, sched: pd.DataFrame, window: dict, *, whole: bool, unit: str) -> list[dict]:
+    """The week board: for each plan row and week, what is planned, what share can be made, and what is missing.
+
+    ``whole`` is True for finished units, False for a bulk planned in kilograms.
+    """
+    catalog = pd.read_sql("SELECT sku, name, item_type, qty_units, weight_grams FROM Catalog", page.conn)
+    bom = pd.read_sql("SELECT * FROM BOM", page.conn)
+    incoming = page.inventory.get_incoming_map()
+    cells = simulate_master_work(catalog, bom, sched.to_dict("records"), incoming, page.fmt, whole=whole)
+    arrivals = open_arrivals(page)
+    due = {(sku, o["po"]): o["date"] for sku, orders in arrivals.items() for o in orders}
+    notes = dict(page.conn.execute("SELECT sku, note FROM PrrNotes").fetchall())
+    L = page.L
+
+    def qty(value) -> str:
+        return f"{value:g} {unit}"
+
+    def missing_items(cell: dict, w_idx: int) -> list[dict]:
+        """What truly lacks: packaging, raw materials, or a bulk that cannot be covered. Cooking is listed apart."""
+        out = []
+        for sh in cell["shortages"]:
+            if sh["kind"] == "bulk" and (sh["covered"] or sh["raw_short"]):
+                continue
+            out.append({
+                "kind": L(*KIND_LABELS[sh["kind"]]), "sku": sh["sku"], "name": sh["name"],
+                "short": page.fmt(-sh["after"], sh["is_weight"]), "note": notes.get(sh["sku"], ""),
+                "arrivals": arrivals_for_week(page, arrivals.get(sh["sku"], []), w_idx),
+                "deficit": -sh["after"], "week_index": w_idx,
+            })
+        return out
+
+    rows = []
+    for r in sched.to_dict("records"):
+        week_cells = []
+        total_plan = total_make = 0.0
+        worst: dict[str, dict] = {}
+        for w_idx in window["indexes"]:
+            cell = cells[(r["sku"], WEEKS[w_idx])]
+            total_plan += cell["planned"]
+            total_make += cell["makeable"]
+            items = missing_items(cell, w_idx)
+            for it in items:
+                if it["sku"] not in worst or it["deficit"] > worst[it["sku"]]["deficit"]:
+                    worst[it["sku"]] = it
+            week_cells.append({
+                "planned": cell["planned"], "makeable": cell["makeable"], "missing": cell["missing"],
+                "pct": cell["pct"], "is_ok": not cell["missing"],
+                "state": "idle" if not cell["planned"] else "ok" if not cell["missing"] else "short",
+                "planned_text": qty(cell["planned"]), "makeable_text": qty(cell["makeable"]),
+                "missing_text": qty(cell["missing"]),
+                # In the tile the unit is not repeated: it is under the row's name.
+                "planned_num": f"{cell['planned']:g}", "missing_num": f"{cell['missing']:g}",
+                "title": week_name(page, w_idx),
+                "missing_items": items,
+                "cook": [
+                    {"sku": sh["sku"], "name": sh["name"], "amount": page.fmt(sh["cook_g"], True)}
+                    for sh in cell["shortages"] if sh["kind"] == "bulk" and sh["covered"]
+                ],
+                "arrivals": [
+                    {**a, "dates": ", ".join(dict.fromkeys(
+                        due[(a["sku"], po)] for po in a["pos"] if (a["sku"], po) in due))}
+                    for a in cell["arrivals"]
+                ],
+            })
+        total_missing = round(total_plan - total_make, 1)
+        rows.append({
+            "sku": r["sku"],
+            "label": r["parent_label"],
+            "weeks": week_cells,
+            "unit": unit,
+            "total_plan_text": qty(round(total_plan, 1)),
+            "total_plan_num": f"{round(total_plan, 1):g}", "total_missing_num": f"{total_missing:g}",
+            "total_make_text": qty(round(total_make, 1)),
+            "total_missing_text": qty(total_missing),
+            "total_pct": int(total_make * 100 // total_plan) if total_plan else None,
+            "total_ok": total_make >= total_plan,
+            "total_items": sorted(worst.values(), key=lambda it: -it["deficit"]),
+        })
+    return rows
 
 
 # Product trees

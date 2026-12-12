@@ -11,8 +11,11 @@
   </div>
 </div>
 
-<div class="segmented prr-switch" role="tablist" aria-label="{% if is_he %}סוג PRR{% else %}PRR type{% endif %}">
+<div class="prr-top">
+  <div class="segmented prr-switch" role="tablist" aria-label="{% if is_he %}סוג PRR{% else %}PRR type{% endif %}">
   {% for k in kinds %}<a href="?kind={{ k.key }}{% if window.from %}&amp;from={{ window.from }}{% endif %}" class="seg{% if kind == k.key %} active{% endif %}" role="tab">{{ k.label }}</a>{% endfor %}
+</div>
+{% include "erp/_week_nav.html" %}
 </div>
 <form method="get" class="prr-toolbar">
   <input type="hidden" name="kind" value="{{ kind }}">
@@ -27,11 +30,14 @@
     <datalist id="prr-product-list">{% for p in product_options %}<option value="{{ p.sku }}">{{ p.name }}</option>{% endfor %}</datalist>
     <button type="submit" class="btn-ghost">{% if is_he %}הוספה{% else %}Add{% endif %}</button>
   </div>
-  <div class="prr-actions">
-    {% if rows %}<a class="btn-export" href="{{ export_url }}">{{ "download"|icon }}{% if is_he %}ייצוא תצוגה ({{ rows|length }} שורות){% else %}Export view ({{ rows|length }} rows){% endif %}</a>{% endif %}
-    <a class="btn-export danger" href="{{ short_export_url }}">{{ "download"|icon }}{% if is_he %}ייצא דוח חוסרים (כל התוכנית){% else %}Export shortage report (whole plan){% endif %}</a>
-    {% if rows %}<a class="btn-export" href="{{ year_export_url }}">{{ "download"|icon }}{% if is_he %}ייצוא שנה מלאה{% else %}Export the whole year{% endif %}</a>{% endif %}
-  </div>
+  <details class="prr-export">
+    <summary class="btn-export">{{ "download"|icon }}{% if is_he %}ייצוא{% else %}Export{% endif %}</summary>
+    <div class="prr-export-menu">
+      {% if rows %}<a href="{{ export_url }}">{% if is_he %}התצוגה הנוכחית ({{ rows|length }} שורות){% else %}Current view ({{ rows|length }} rows){% endif %}</a>{% endif %}
+      <a href="{{ short_export_url }}">{% if is_he %}דוח חוסרים (כל התוכנית){% else %}Shortage report (whole plan){% endif %}</a>
+      {% if rows %}<a href="{{ year_export_url }}">{% if is_he %}שנה מלאה{% else %}Whole year{% endif %}</a>{% endif %}
+    </div>
+  </details>
 </form>
 
 {% if chosen %}
@@ -50,8 +56,6 @@
   <span class="prr-key"><span class="prr-in is-late">{{ "truck"|icon }}</span>{% if is_he %}הגעה באיחור{% else %}Late arrival{% endif %}</span>
   <span class="prr-key"><span class="prr-in is-draft">{{ "truck"|icon }}</span>{% if is_he %}טיוטת הזמנה{% else %}Draft order{% endif %}</span>
 </div>
-
-{% include "erp/_week_nav.html" %}
 
 {% if plan_rows %}
 <section class="table-card prr-plan-card" aria-label="{% if is_he %}תכנון ייצור{% else %}Production plan{% endif %}">

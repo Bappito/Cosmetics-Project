@@ -1,0 +1,17 @@
+{# One purchase-order row of the editor; i is its index, r its values (empty for a new order). #}
+<tr class="po-{{ r.status|lower }}{% if not r.po_id %} po-new{% endif %}">
+  <td><input type="hidden" name="po_id_{{ i }}" value="{{ r.po_id }}"><input type="hidden" name="target_wh_{{ i }}" value="{{ r.target_wh }}"><input name="po_number_{{ i }}" value="{{ r.po_number }}"></td>
+  <td><input name="sku_{{ i }}" value="{{ r.sku }}"></td>
+  <td><select name="supplier_{{ i }}"><option value=""></option>{% for s in suppliers %}<option value="{{ s }}"{% if s == r.supplier %} selected{% endif %}>{{ s }}</option>{% endfor %}{% if r.supplier and r.supplier not in suppliers %}<option value="{{ r.supplier }}" selected>{{ r.supplier }}</option>{% endif %}</select></td>
+  <td><span class="qty-wrap"><input name="order_qty_units_{{ i }}" value="{{ r.order_qty_units }}" inputmode="decimal"><span class="qty-unit">{{ u_label }}</span></span></td>
+  <td><span class="qty-wrap"><input name="order_weight_grams_{{ i }}" value="{{ r.order_weight_grams }}" inputmode="decimal"><span class="qty-unit">{% if is_he %}גרם{% else %}g{% endif %}</span></span></td>
+  <td><input name="unit_price_{{ i }}" value="{{ r.unit_price }}" inputmode="decimal"></td>
+  <td><input type="date" name="order_date_{{ i }}" value="{{ r.order_date }}"></td>
+  <td><input type="date" name="eta_date_{{ i }}" value="{{ r.eta_date }}"></td>
+  <td><select name="status_{{ i }}">{% for s in po_statuses %}<option value="{{ s }}"{% if s == r.status %} selected{% endif %}>{{ s }}</option>{% endfor %}</select></td>
+  <td>{% if r.po_id and r.status != "Received" and r.status != "Cancelled" %}<button type="submit" name="quick_po" value="{{ r.po_number }}" formnovalidate class="btn-ghost po-arrived" onclick="return confirm('{% if is_he %}לסמן את {{ r.po_number|escapejs }} כהתקבלה? המלאי יתעדכן.{% else %}Mark {{ r.po_number|escapejs }} as arrived? Stock will be updated.{% endif %}')">{% if is_he %}סמן הגעה{% else %}Mark arrived{% endif %}</button>{% endif %}</td>
+  <td class="po-row-actions">
+    <button type="submit" name="save_row" value="{{ i }}" class="btn-primary po-save">{% if is_he %}שמור{% else %}Save{% endif %}</button>
+    <input type="checkbox" class="po-pick" name="delete_{{ i }}" value="1" aria-label="{% if is_he %}סמן למחיקה{% else %}Select for deletion{% endif %}">
+  </td>
+</tr>

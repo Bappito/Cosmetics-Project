@@ -1367,3 +1367,146 @@ a.prr-plan-pick:active { scale: 0.97; }
   .content .lot-table td::before { content: attr(data-label); display: block; font-size: 11.5px; color: var(--muted); }
   .content .lot-table input { width: 100%; min-height: 44px; }
 }
+
+/* The week board: planned amount, a thin bar and the share that can be made. The unit sits under the row's name. */
+.week-board .week-cell summary { min-height: 68px; gap: 4px; padding: 9px 4px; }
+.week-board .wk-planned { font-size: 17px; font-weight: 700; line-height: 1.1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.week-board .wk-bar { display: block; width: 64%; height: 4px; border-radius: 2px; background: color-mix(in srgb, currentColor 22%, transparent); overflow: hidden; }
+.week-board .wk-bar > i { display: block; height: 100%; border-radius: 2px; background: var(--ok-line); }
+.week-board td.stock-part .wk-bar > i { background: var(--warn-line); }
+.week-board td.stock-short .wk-bar > i { background: var(--bad-ink); }
+.week-board .wk-pct { font-size: 12.5px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.week-board .wk-miss { font-size: 11.5px; line-height: 1; opacity: .9; }
+.week-board .wk-idle { font-size: 18px; color: var(--muted); opacity: .5; line-height: 1; }
+.week-board td.stock-idle summary { min-height: 68px; background: transparent; border: 1px dashed var(--border); }
+.week-board td.stock-short summary::before { content: none; }
+.week-board td.parent-col { line-height: 1.35; }
+.week-board .parent-unit { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 400; color: var(--muted); }
+.week-board td.total-cell { padding-inline-start: 10px; border-inline-start: 1px solid var(--border-strong); }
+.week-board td.stock-part summary { background: var(--warn-fill); color: var(--warn-ink); border-color: var(--warn-line); }
+.board-legend .legend-part { color: var(--warn-ink); background: var(--warn-fill); padding: 1px 8px; border-radius: 999px; }
+.pop-note { margin: 2px 0 6px; padding: 4px 8px; border: 1px solid var(--warn-line); background: var(--warn-row); color: var(--warn-ink); font-size: 12.5px; border-radius: var(--radius-sm); }
+
+/* The week and total details of the planning boards open as a panel at the side of the screen */
+.has-popover .cell-details.side-details > .cell-breakdown {
+  top: 0; bottom: 0; inset-inline-end: 0; inset-inline-start: auto; left: auto;
+  width: min(420px, 100vw); max-width: none; min-width: 0; max-height: none !important; height: 100vh;
+  padding: 18px 20px; border-radius: 0; border-width: 0; border-inline-start: 1px solid var(--border);
+  box-shadow: 0 0 40px rgba(15, 23, 42, .22); transform: translateX(32px);
+}
+html[dir="rtl"] .has-popover .cell-details.side-details > .cell-breakdown { transform: translateX(-32px); }
+.has-popover .cell-details.side-details > .cell-breakdown.is-placed { transform: none; }
+.has-popover .side-details .cell-breakdown .cell-title { font-size: 16px; }
+@media (max-width: 600px) { .has-popover .cell-details.side-details > .cell-breakdown { width: 100vw; } }
+
+/* ---- Add work: order strip, result cards, sticky confirm bar ---- */
+.wo-order { display: grid; grid-template-columns: 2fr 1.4fr 1.2fr; gap: 0; background: var(--surface); border: 1px solid var(--border); margin-bottom: 20px; }
+.wo-step { display: flex; gap: 12px; align-items: flex-start; padding: 16px 18px; border-inline-end: 1px solid var(--border); }
+.wo-step:last-of-type { border-inline-end: 0; }
+.wo-num { flex: none; width: 24px; height: 24px; display: grid; place-items: center; background: var(--solid); color: #fff; font-size: 13px; font-weight: 600; }
+.wo-field { display: flex; flex-direction: column; gap: 6px; flex: 1; font-size: 13px; color: var(--muted); min-width: 0; }
+.wo-field select, .wo-field input { width: 100%; font-size: 15px; color: var(--text); }
+.wo-qty { display: flex; align-items: stretch; }
+.wo-qty input { text-align: center; font-size: 22px; font-weight: 600; min-width: 0; border-inline: 0; }
+.wo-qty button { flex: none; width: 44px; background: var(--field); border: 1px solid var(--border-strong); font-size: 20px; line-height: 1; cursor: pointer; color: var(--text); }
+.wo-qty button:hover { background: var(--hover); }
+.wo-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.wo-chips button { background: var(--primary-soft); color: var(--primary-text); border: 1px solid var(--primary-text); padding: 2px 10px; font-size: 12px; cursor: pointer; }
+.wo-chips button:hover { background: var(--info-fill); }
+
+.wo-title { font-size: 20px; margin: 0 0 12px; }
+.wo-title-sku { color: var(--muted); font-weight: 400; }
+.wo-title-qty { color: var(--primary-text); }
+.wo-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; margin-bottom: 16px; }
+.wo-sum-cell { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; border: 1px solid var(--border-strong); margin-inline-end: -1px; }
+.wo-sum-cell span { font-size: 12px; }
+.wo-sum-cell b { font-size: 20px; }
+.wo-sum-info { background: var(--info-fill); color: var(--info-ink); }
+.wo-ok { background: var(--ok-fill); color: var(--ok-ink); }
+.wo-bad { background: var(--bad-fill); color: var(--bad-ink); }
+.wo-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; }
+.wo-card { background: var(--surface); border: 1px solid var(--border); }
+.wo-card h3 { margin: 0; padding: 10px 16px; font-size: 14px; background: var(--surface-2); border-bottom: 1px solid var(--border); }
+.wo-list { list-style: none; margin: 0; padding: 0; }
+.wo-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+.wo-list li:last-child { border-bottom: 0; }
+.wo-name { display: flex; flex-direction: column; font-size: 14px; min-width: 0; }
+.wo-name small { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.wo-sku { color: var(--muted); font-size: 12px; }
+.wo-badge { flex: none; padding: 3px 10px; font-size: 13px; font-weight: 600; border: 1px solid; }
+.wo-badge-ok { background: var(--ok-fill); color: var(--ok-ink); border-color: var(--ok-line); }
+.wo-badge-bad { background: var(--bad-fill); color: var(--bad-ink); border-color: var(--bad-line); }
+.wo-badge-info { background: var(--info-fill); color: var(--info-ink); border-color: var(--info-ink); }
+.wo-bar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 20px; padding: 14px 18px; background: var(--surface); border: 1px solid var(--border-strong); border-top: 3px solid var(--solid); }
+.wo-bar-text { margin: 0; font-size: 14px; }
+.wo-bar-warn { display: block; color: var(--warning); font-size: 13px; margin-top: 2px; }
+@media (max-width: 800px) {
+  .wo-order { grid-template-columns: 1fr; }
+  .wo-step { border-inline-end: 0; border-bottom: 1px solid var(--border); }
+  .wo-sum { grid-template-columns: 1fr; }
+  .wo-bar { flex-direction: column; align-items: stretch; }
+}
+
+/* ---- Add work: product search and long lists ---- */
+.wo-combo { position: relative; }
+.wo-opts { position: absolute; inset-inline: 0; top: 100%; z-index: 20; margin: 0; padding: 0; list-style: none; max-height: 320px; overflow-y: auto; background: var(--surface); border: 1px solid var(--border-strong); }
+.wo-opts li { padding: 8px 12px; font-size: 14px; cursor: pointer; color: var(--text); border-bottom: 1px solid var(--border); }
+.wo-opts li:hover, .wo-opts li.on { background: var(--primary-soft); }
+.wo-opts li.wo-none { color: var(--muted); cursor: default; }
+.wo-count { font-weight: 400; color: var(--muted); font-size: 12px; margin-inline-start: 6px; }
+.wo-tools { display: flex; gap: 12px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+.wo-tools[hidden] { display: none; }
+.wo-filter { flex: 1; min-width: 0; }
+.wo-only { display: flex; gap: 6px; align-items: center; font-size: 13px; white-space: nowrap; }
+.wo-list { max-height: 440px; overflow-y: auto; }
+.wo-list li[hidden] { display: none; }
+
+/* PRR: kind tabs and week window share one row; the three exports sit in one menu */
+.prr-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 24px; margin: 0 0 14px; }
+.prr-top .prr-switch, .prr-top .week-nav { margin: 0; }
+.prr-export { position: relative; margin-inline-start: auto; }
+.prr-export > summary { list-style: none; cursor: pointer; }
+.prr-export > summary::-webkit-details-marker { display: none; }
+.prr-export-menu { position: absolute; inset-inline-end: 0; top: calc(100% + 4px); z-index: 30; min-width: 240px; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border-strong); }
+.prr-export-menu a { padding: 10px 14px; color: var(--text); text-decoration: none; border-bottom: 1px solid var(--border); font-size: 14px; }
+.prr-export-menu a:last-child { border-bottom: 0; }
+.prr-export-menu a:hover { background: var(--primary-soft); }
+
+/* Collapsible section whose heading is the summary (rarely used editor grids) */
+details.fold > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before { content: ""; width: 7px; height: 7px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .15s; }
+details.fold[open] > summary::before { transform: rotate(45deg); }
+details.fold > summary h2 { margin: 0; }
+details.fold[open] > summary { margin-bottom: 12px; }
+
+/* Purchase-order editor: a quiet grid. Fields show their box on hover and focus, units sit beside the number, closed orders step back. */
+.content table.editor.fit.po-editor { border-collapse: collapse; }
+.po-editor tbody tr { border-bottom: 1px solid var(--border); }
+.po-editor tbody tr:hover { background: var(--row-hover); }
+.po-editor :is(td, th) { padding-block: 4px; }
+.content table.editor.fit.po-editor :is(input:not([type="checkbox"]), select) {
+  background: transparent; border-color: transparent; font-variant-numeric: tabular-nums; min-height: 36px;
+}
+.content table.editor.fit.po-editor :is(input:not([type="checkbox"]), select):hover { border-color: var(--border); background: var(--surface); }
+.content table.editor.fit.po-editor :is(input:not([type="checkbox"]), select):focus { border-color: var(--primary); background: var(--surface); outline: 2px solid var(--primary-soft); }
+.content table.editor.fit.po-editor .qty-wrap { flex-direction: row; align-items: center; gap: 4px; }
+.content table.editor.fit.po-editor .qty-unit { flex: none; font-size: 12px; color: var(--muted); }
+.po-editor tr.po-received :is(td input, td select), .po-editor tr.po-cancelled :is(td input, td select) { color: var(--muted); }
+.po-editor tr.po-cancelled td:not(:last-child) input { text-decoration: line-through; text-decoration-color: var(--border-strong); }
+.po-editor input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--danger); }
+.po-editor tr.po-new { background: var(--primary-soft); }
+.po-editor tr.po-new:hover { background: var(--info-fill); }
+.po-add-bar { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin: 0 0 12px; }
+.po-add-actions { display: flex; gap: 8px; margin-inline-start: auto; } /* RTL: the left end */
+.po-remove { padding: 2px 10px; font-size: 18px; line-height: 1; }
+/* PO editor dates: the calendar icon sits at the left edge of the field, before the date */
+.po-editor input[type="date"] { direction: ltr; text-align: left; }
+.po-editor input[type="date"]::-webkit-calendar-picker-indicator { order: -1; margin-inline: 0 6px; cursor: pointer; }
+.po-editor .po-arrived { padding: 4px 10px; min-height: 32px; font-size: 13px; white-space: nowrap; }
+.po-row-actions { white-space: nowrap; }
+.po-editor .po-save { padding: 4px 14px; min-height: 32px; font-size: 13px; }
+.po-editor .po-del, .po-editor .po-remove { padding: 2px 9px; font-size: 18px; line-height: 1; }
+.po-delete { color: var(--danger); border-color: var(--danger-border); }
+.po-delete:hover { background: var(--danger-soft); }
+.po-editor .po-pick { margin-inline-start: 8px; vertical-align: middle; }
