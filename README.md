@@ -5,6 +5,8 @@
 
 A web app for a cosmetics manufacturing company. It brings stock, purchasing, production planning, packaging, batches, traceability and personal what-if scenarios together in one place. The business data lives in a local SQLite database. The app is built with Django.
 
+> **The data in this repository is DEMO data.** `cosmetics_3sim_erp.db` holds made-up products, suppliers, prices and orders for development and demonstration. It is safe to publish and to commit. Never put real company data in it. The user database (`django.sqlite3`: accounts and sessions) is not part of the repository.
+
 The interface supports Hebrew (right-to-left) and English (left-to-right). Users sign in, and what they can see and change depends on their role.
 
 ## Online access
@@ -14,7 +16,6 @@ The app is not deployed yet. It runs on a local computer at http://localhost:800
 ## Features
 
 - **Warehouses** — four tabs: raw materials, bulk, packaging, and ready material (finished products). Each shows stock, expiry dates, suppliers, catalog editing, physical count, and ERP import (SAP or Priority CSV/Excel exports). Each row shows its unit (kg, g or units).
-- **Stock summary** — totals by warehouse and by item type, plus a check that compares catalog balances with the sum of their active batches.
 - **Purchase orders** — two screens: **Purchase orders** (a read-only list of all orders, with search and a status filter) and **Purchase orders management** (edit, review, and receive an order into a warehouse).
 - **Purchase planning (MRP)** — works out what to buy from the production plan, over 8 weeks, 3 months, 6 months or a year. Suggestions are rounded to the minimum order quantity and can become draft POs.
 - **Product trees (BOM)** — one tree per product (per bulk). The tree has two branches: the bulk with its raw materials, and the packaging options, such as 100 ml, 500 ml and 1 L, each with its packaging items, stock and how many units can be filled. A new packaging option is added from the tree and starts with the bulk filled in. Behind the screen every option is still its own finished-product SKU, so stock, planning and prices stay separate per size. A finished product that is not made from exactly one bulk can still be opened; one with no bulk is listed apart. Amounts under one kilogram are shown in grams.
