@@ -161,6 +161,8 @@ def _kind_view(page: Page, kind: str):
                 "used": need,
                 "css": CELL_CLASS[status],
                 "value": page.fmt(cell["after"], is_w),
+                # The unit is in the "stock now" column, so the week tile shows the number alone.
+                "short": page.fmt(cell["after"], is_w).removesuffix(" " + page.unit_for(is_w)),
                 "week_label": page.periods[w_i][2],
                 "before_text": page.fmt(before, is_w),
                 "used_text": page.fmt(need, is_w),

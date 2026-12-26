@@ -122,8 +122,8 @@
   </div>
 
   <div class="save-bar">
-    <label class="check"><input type="checkbox" name="confirmed" value="1"> {% if is_he %}בדקתי את העץ ואני מאשר/ת לשמור אותו.{% else %}I reviewed the tree and confirm saving it.{% endif %}</label>
-    <button type="submit" class="btn-primary">{% if is_he %}שמור עץ מוצר{% else %}Save product tree{% endif %}</button>
+    <input type="hidden" name="confirmed" value="1"><p class="muted small">{% if is_he %}לאישור, להחזיק את הכפתור לחוץ.{% else %}Hold the button to approve.{% endif %}</p>
+    <button data-hold type="submit" class="btn-primary">{% if is_he %}שמור עץ מוצר{% else %}Save product tree{% endif %}</button>
   </div>
 </form>
 {% endblock %}

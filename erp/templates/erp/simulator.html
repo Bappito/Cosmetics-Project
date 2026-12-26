@@ -62,9 +62,9 @@
       <tbody>{% for r in schedule_review.rows %}<tr><td>{{ r.label }}</td>{% for v in r.values %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
     <form method="post" action="{{ here }}" class="stack">
       {% csrf_token %}
-      <label class="check"><input type="checkbox" name="confirmed" required> {% if is_he %}בדקתי את השינויים ואני מאשר/ת לשמור אותם.{% else %}I reviewed these changes and want to save them.{% endif %}</label>
+      <input type="hidden" name="confirmed" value="1"><p class="muted small">{% if is_he %}לאישור, להחזיק את הכפתור לחוץ.{% else %}Hold the button to approve.{% endif %}</p>
       <div class="actions">
-        <button type="submit" name="action" value="sched_confirm" class="btn-primary">{% if is_he %}אשר ושמור{% else %}Confirm and save{% endif %}</button>
+        <button data-hold type="submit" name="action" value="sched_confirm" class="btn-primary">{% if is_he %}אשר ושמור{% else %}Confirm and save{% endif %}</button>
         <button type="submit" name="action" value="sched_cancel" class="btn-ghost">{% if is_he %}בטל{% else %}Cancel{% endif %}</button>
       </div>
     </form>

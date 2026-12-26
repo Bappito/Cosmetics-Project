@@ -97,20 +97,17 @@
   <div class="table-toolbar"><h2>{% if is_he %}מקטים{% else %}SKUs{% endif %}{% if selected %} — {{ selected }}{% endif %}</h2></div>
   <div class="table-wrap table-flat"><table class="matrix-table prr-table prr-board">
     <colgroup>
-      <col class="c-item"><col class="c-products"><col class="c-supplier"><col class="c-stock">
+      <col class="c-item"><col class="c-status"><col class="c-stock">
       {% for w in weeks %}<col class="c-week">{% endfor %}
-      <col class="c-status"><col class="c-note"><col class="c-alt">
+      <col class="c-note">
     </colgroup>
     <thead>
       <tr>
         <th rowspan="2" class="prr-item">{% if is_he %}מקט{% else %}SKU{% endif %}</th>
-        <th rowspan="2" class="prr-products">{% if is_he %}מוצרים{% else %}Products{% endif %}</th>
-        <th rowspan="2" class="prr-supplier">{% if is_he %}ספק{% else %}Supplier{% endif %}</th>
+        <th rowspan="2">{% if is_he %}סטטוס{% else %}Status{% endif %}</th>
         <th rowspan="2">{% include "erp/_week_arrow.html" with url=window.step_previous step="prev" %}{% if is_he %}מלאי כעת{% else %}Stock now{% endif %}</th>
         {% for g in month_groups %}<th colspan="{{ g.span }}" class="month-head">{{ g.label }}</th>{% endfor %}
-        <th rowspan="2">{% include "erp/_week_arrow.html" with url=window.step_next step="next" %}{% if is_he %}סטטוס{% else %}Status{% endif %}</th>
-        <th rowspan="2">{% if is_he %}הערה{% else %}Note{% endif %}</th>
-        <th rowspan="2">{% if is_he %}חלופיים{% else %}Alternatives{% endif %}</th>
+        <th rowspan="2">{% include "erp/_week_arrow.html" with url=window.step_next step="next" %}{% if is_he %}הערה{% else %}Note{% endif %}</th>
       </tr>
       <tr>{% for w in weeks %}<th title="{{ w.month }}"{% if w.current %} class="is-current"{% endif %}>{{ w.label }}<span class="week-date">{% if w.current %}{% if is_he %}השבוע{% else %}Now{% endif %} · {% endif %}{{ w.date }}</span></th>{% endfor %}</tr>
     </thead>
@@ -120,17 +117,16 @@
         <td class="prr-item">
           <div class="prr-id"><span class="prr-sku">{{ r.sku }}</span><span class="type-badge type-{{ r.type|lower }}">{{ r.type }}</span></div>
           <div class="prr-name">{{ r.name }}</div>
+          <div class="prr-meta">{{ r.supplier }}{% if r.parents %} · {% if is_he %}מוצרים{% else %}Products{% endif %} {% for p in r.parents %}{{ p.sku }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}{% if r.alt and r.alt != "-" %} · {% if is_he %}חלופי{% else %}Alternative{% endif %} {{ r.alt }}{% endif %}</div>
         </td>
-        <td class="prr-products">
-          {% for p in r.parents %}<div>{{ p.sku }}</div>{% endfor %}
-        </td>
-        <td class="prr-supplier">{{ r.supplier }}</td>
+        <td><span class="status-pill {{ r.status_css }}">{{ r.status_label }}</span>
+          {% if r.short_later %}<a class="prr-later" href="?kind={{ kind }}&amp;from={{ r.short_later.from }}{% if filter_query %}&amp;{{ filter_query }}{% endif %}">{% if is_he %}חוסר ב{% else %}Short in {% endif %}{{ r.short_later.label }} · {{ r.short_later.date }}</a>{% endif %}</td>
         <td class="prr-stock">{{ r.stock|safe }}</td>
         {% for c in r.weeks %}
           <td class="prr-week {{ c.css }}{% if c.current %} is-current{% endif %}">
             <details class="cell-details">
               <summary title="{% if c.status == 'red' %}{% if is_he %}חוסר{% else %}Short{% endif %}{% elif c.status == 'yellow' %}{% if is_he %}מכוסה רק ע&quot;י משלוח{% else %}Covered only by a delivery{% endif %}{% elif c.status == 'green' %}{% if is_he %}מלאי מספיק{% else %}Enough stock{% endif %}{% else %}{% if is_he %}ללא ייצור השבוע{% else %}No production this week{% endif %}{% endif %}">
-                <span class="prr-value">{{ c.value|safe }}</span>
+                <span class="prr-value">{{ c.short|safe }}</span>
                 {% if c.incoming %}<span class="prr-in{% if c.incoming_late %} is-late{% elif c.incoming_draft %} is-draft{% endif %}">{{ "truck"|icon }}<span>&lrm;+{{ c.incoming_text|safe }}</span></span>{% endif %}
               </summary>
               <div class="cell-breakdown">
@@ -150,8 +146,6 @@
             </details>
           </td>
         {% endfor %}
-        <td><span class="status-pill {{ r.status_css }}">{{ r.status_label }}</span>
-          {% if r.short_later %}<a class="prr-later" href="?kind={{ kind }}&amp;from={{ r.short_later.from }}{% if filter_query %}&amp;{{ filter_query }}{% endif %}">{% if is_he %}חוסר ב{% else %}Short in {% endif %}{{ r.short_later.label }} · {{ r.short_later.date }}</a>{% endif %}</td>
         <td class="prr-note">
           {% if can_edit_notes %}
           <textarea class="prr-note-input" dir="auto" rows="2" maxlength="{{ note_max_length }}" data-sku="{{ r.sku }}"
@@ -161,7 +155,6 @@
           {% else %}{{ r.note|default:"—"|linebreaksbr }}{% endif %}
           <div class="prr-note-auto"{% if not r.note_typed or not r.pos %} hidden{% endif %}>{% if is_he %}הזמנות פתוחות:{% else %}Open orders:{% endif %} <span>{{ r.pos }}</span></div>
         </td>
-        <td class="prr-alt">{{ r.alt|default:"—" }}</td>
       </tr>
     {% endfor %}
     </tbody>

@@ -251,4 +251,11 @@ def build_dashboard(conn, lang: str, include_profit: bool = True, show: str = ""
             for key, label, value, tone in tabs
         ],
         "blocks": blocks,
+        # The ring on the main page: how many of the dated, active batches are still in date.
+        "health": {
+            "pct": round(100 * (len(dated) - len(expired)) / len(dated)) if len(dated) else None,
+            "ok": len(dated) - len(expired),
+            "total": len(dated),
+            "label": L("אצוות בתוקף", "Batches in date"),
+        },
     }

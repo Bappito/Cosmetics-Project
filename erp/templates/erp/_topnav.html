@@ -1,8 +1,8 @@
-{% load erp_icons static %}
+{% load static %}{% load erp_icons static %}
 <header class="topnav">
   <div class="topnav-bar">
     <div class="topnav-brand">
-      <span class="brand-mark">{{ "box"|icon }}</span>
+      <span class="brand-mark"><img src="{% static 'erp/logo.svg' %}?v=2" alt=""></span>
       <strong>{% if lang == 'he' %}מערכת ניהול ייצור{% else %}Production ERP{% endif %}</strong>
     </div>
     <nav class="topnav-groups" aria-label="{% if lang == 'he' %}אזורים{% else %}Areas{% endif %}">

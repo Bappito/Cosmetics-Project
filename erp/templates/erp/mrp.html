@@ -32,8 +32,8 @@
     {% csrf_token %}
     <input type="hidden" name="action" value="create">
     <input type="hidden" name="weeks" value="{{ weeks }}">
-    <label class="check"><input type="checkbox" name="confirmed" required> {% if is_he %}בדקתי את ההצעות ואני מאשר/ת ליצור הזמנות טיוטה ({{ drafts_count }}) לטווח של {{ range_label }}.{% else %}I reviewed the suggestions and confirm creating draft orders ({{ drafts_count }}) for: {{ range_label }}.{% endif %}</label>
-    <div class="actions"><button type="submit" class="btn-primary">{% if is_he %}צור הזמנות טיוטה{% else %}Create draft POs{% endif %}</button></div>
+    <input type="hidden" name="confirmed" value="1"><p class="muted small">{% if is_he %}להחזיק את הכפתור לחוץ כדי ליצור הזמנות טיוטה ({{ drafts_count }}) לטווח של {{ range_label }}.{% else %}Hold the button to create draft orders ({{ drafts_count }}) for: {{ range_label }}.{% endif %}</p>
+    <div class="actions"><button data-hold type="submit" class="btn-primary">{% if is_he %}צור הזמנות טיוטה{% else %}Create draft POs{% endif %}</button></div>
   </form>
 </section>
 {% endif %}

@@ -1,0 +1,130 @@
+/* Every screen as a frosted glass window over a warm blurred room, laid over the rose look. */
+:root:root:root[data-look="rose"] {
+  color-scheme: dark;
+  --bg: #2b221f; --surface: rgb(255 255 255 / .07); --surface-2: rgb(255 255 255 / .1); --field: rgb(255 255 255 / .1);
+  --float: #3b312e; --text: #f7f3f1; --muted: #c9bfba; --border: rgb(255 255 255 / .12); --border-strong: rgb(255 255 255 / .3);
+  --primary: #c2ccff; --primary-soft: rgb(194 204 255 / .22); --primary-text: #d6ddff; --solid: #c2ccff; --solid-hover: #d3dbff; --solid-active: #aab8fa;
+  --hover: rgb(255 255 255 / .14); --row-hover: rgb(255 255 255 / .05); --selected: rgb(255 255 255 / .18); --tab-idle: rgb(255 255 255 / .07);
+  --ok-fill: #b9e6c9; --ok-ink: #12402a; --ok-line: #b9e6c9; --warn-fill: #fbe3a6; --warn-ink: #4f3600; --warn-line: #fbe3a6;
+  --bad-fill: #f8c1c4; --bad-line: #f8c1c4; --bad-ink: #6a1220; --solid-ink: #1c2350; --bad-row: rgb(248 193 196 / .18); --warn-row: rgb(251 227 166 / .16); --none-fill: rgb(255 255 255 / .06);
+  --success: #b9e6c9; --danger: #ffb9bd; --warning: #fbe3a6; --info-fill: #d9d0f7; --info-ink: #2c2159;
+  --radius: 20px; --radius-sm: 12px; --radius-xs: 8px;
+}
+/* The room: warm light, a table edge and two plants, all out of focus. */
+:root[data-look="rose"] body { background: #2b221f; }
+:root[data-look="rose"] body::before {
+  content: ""; position: fixed; inset: -40px; z-index: -2; pointer-events: none; filter: blur(18px);
+  background:
+    radial-gradient(ellipse 9% 34% at 4% 62%, #4f6b3a 0 55%, transparent 75%),
+    radial-gradient(ellipse 8% 30% at 97% 56%, #5d7a43 0 55%, transparent 75%),
+    radial-gradient(ellipse 50% 40% at 50% 0%, #c9b29c 0, transparent 70%),
+    linear-gradient(180deg, #8d7565 0, #6b564b 62%, #9a6a43 63%, #4a3226 100%);
+}
+
+/* The window: the top bar and the page read as one pane of glass, edge to edge. The blur sits on ::before, because
+   a filter on the element itself would trap the fixed menus and pop-ups inside it. */
+:root[data-look="rose"] :is(.topnav, .content) { position: relative; background: transparent; border: 0; }
+:root[data-look="rose"] :is(.topnav, .content)::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; background: rgb(38 30 28 / .74);
+  -webkit-backdrop-filter: blur(30px) saturate(140%); backdrop-filter: blur(30px) saturate(140%);
+}
+:root:root[data-look="rose"] #app { display: flex; flex-direction: column; min-height: 100dvh; }
+:root:root[data-look="rose"] .topnav { margin: 0; }
+:root:root[data-look="rose"] .content { flex: 1; width: auto; margin: 0; padding-top: 16px; }
+
+/* Cards are lighter panes inside the window. */
+:root[data-look="rose"] .content :is(.table-card, .prr-legend, .metric) { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+
+/* Where the text colour fills a block (the chosen tab), the words on it must be dark. */
+:root[data-look="rose"] :is(.dash-tab.active, .dash-tab.active:hover, .topnav-tools button.nav-item[aria-pressed="true"], .topnav-tools button.nav-item[aria-pressed="true"] .nav-icon) { color: var(--float); }
+:root[data-look="rose"] .content .seg.active { color: var(--float); }
+:root[data-look="rose"] .prr-plan-grid tr.is-active :is(a.prr-plan-pick, .prr-plan-qty:not(.is-empty)) { color: #101533; }
+
+/* Anything that floats over or stays put while the page scrolls must be solid. */
+:root[data-look="rose"] :is(.cell-breakdown, .prr-export-menu, .wo-opts, .wo-bar, select option, dialog),
+:root[data-look="rose"] .content :is(table thead th, .prr-item, .prr-plan-name, .week-board th:first-child) { background-color: var(--float); }
+
+/* Wide screens: the screens of an area float in a pill at the bottom. */
+:root[data-look="rose"] .topnav-group.active { background: var(--solid); color: var(--solid-ink); }
+@media (min-width: 900px) {
+  :root[data-look="rose"] .content { padding-bottom: 96px; }
+  :root[data-look="rose"] .topnav-screens {
+    position: fixed; z-index: 40; background: rgb(38 30 28 / .82); border: 1px solid var(--border);
+    -webkit-backdrop-filter: blur(24px) saturate(150%); backdrop-filter: blur(24px) saturate(150%); box-shadow: 0 12px 32px rgb(0 0 0 / .3);
+  }
+  :root[data-look="rose"] .topnav-screens { bottom: 16px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 180px); flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 8px; border-radius: 40px; white-space: nowrap; }
+  :root[data-look="rose"] .topnav-screens a { border: 0; border-radius: 999px; padding: 10px 16px; }
+  :root[data-look="rose"] .topnav-screens a.active { background: var(--hover); color: var(--text); }
+  :root[data-look="rose"] .wo-bar { bottom: 88px; }
+}
+:root[data-look="rose"] .topnav-screens[hidden] { display: none; }
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-look="rose"] :is(.topnav, .content)::before { background: #2b221f; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* The table fits the page width, with one filled tile per week. */
+.content table.matrix-table.prr-table.prr-board { min-width: 0; width: 100%; table-layout: auto; }
+.content table.prr-board col { width: auto; }
+.content table.matrix-table.prr-table.prr-board thead th { background: var(--float); font-weight: 600; padding-inline: 4px; }
+.content table.matrix-table.prr-table.prr-board td { padding: 4px 6px; height: 56px; border-bottom: 1px solid var(--border-strong); }
+.content table.matrix-table.prr-table.prr-board td.prr-week { padding: 0 1px 0 0; }
+.content table.matrix-table.prr-table.prr-board td.prr-week summary { border: 0; min-height: 54px; min-width: 0; padding: 2px; }
+.content table.matrix-table.prr-table.prr-board td.prr-none summary { background: var(--none-fill); border: 1px dashed var(--border-strong); }
+.content table.prr-board .prr-value { font-size: 12.5px; }
+.content table.prr-board .prr-week .prr-value { direction: ltr; unicode-bidi: isolate; display: inline-block; }
+.content table.prr-board .prr-in { font-size: 11px; padding-inline: 3px; }
+.content table.prr-board .prr-in .icon { display: none; }
+.content table.prr-board td.prr-stock { white-space: nowrap; }
+.content table.prr-board td.prr-note { min-width: 112px; }
+.content table.prr-board .prr-meta { color: var(--muted); font-size: 12px; line-height: 16px; margin-top: 2px; }
+@media (min-width: 720px) {
+  .content table.matrix-table.prr-table.prr-board td.prr-item { min-width: 168px; max-width: 208px; }
+  .content table.matrix-table.prr-table.prr-board td.prr-week { min-width: 58px; }
+}
+@media (max-width: 719px) {
+  .content table.prr-board .prr-meta { display: none; }
+}
+
+/* The logo brings its own tile. */
+:root:root[data-look="rose"] .brand-mark { background: none; padding: 0; }
+:root:root[data-look="rose"] .brand-mark img { display: block; width: 100%; height: 100%; }
+
+/* Main page: a board of glass cards (ring, figures, shortcuts). */
+:root:root[data-look="rose"] .bento { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(132px, auto); gap: 14px; margin-bottom: 18px; }
+:root[data-look="rose"] .bento .dash-tabs { display: contents; }
+:root:root[data-look="rose"] .bento .dash-tab { margin: 0; justify-content: flex-end; border-radius: 24px; }
+:root:root[data-look="rose"] .bento .dash-tab-value { font-size: 40px; }
+:root:root[data-look="rose"] .bento .dash-tab.key-orders:not(.active) { background: var(--solid); border-color: transparent; color: var(--solid-ink); }
+:root:root[data-look="rose"] .bento .dash-tab.key-pack:not(.active) { background: var(--ok-fill); border-color: transparent; color: var(--ok-ink); }
+:root:root[data-look="rose"] .bento .dash-tab:is(.key-orders, .key-pack):not(.active) * { color: inherit; }
+:root:root[data-look="rose"] .bento .dash-tab:is(.key-orders, .key-pack):not(.active)::before { background: rgb(0 0 0 / .35); }
+:root[data-look="rose"] .bento-ring, :root[data-look="rose"] .bento-actions { border: 1px solid var(--border); border-radius: 24px; background: var(--surface); padding: 16px; }
+:root[data-look="rose"] .bento-ring { grid-row: span 2; display: flex; flex-direction: column; }
+:root[data-look="rose"] .bento-ring h2 { margin: 0; font-size: 15px; }
+:root[data-look="rose"] .ring { position: relative; width: min(190px, 100%); aspect-ratio: 1; margin: auto; display: grid; place-content: center; text-align: center; }
+:root[data-look="rose"] .ring::before {
+  content: ""; position: absolute; inset: 0; border-radius: 50% !important;
+  background: conic-gradient(#c2ccff, #b9e6c9 calc(var(--pct) * 1%), rgb(255 255 255 / .12) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 16px), #000 calc(100% - 15px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 16px), #000 calc(100% - 15px));
+}
+:root[data-look="rose"] .ring strong { display: block; font-size: 42px; font-weight: 500; line-height: 1.1; }
+:root[data-look="rose"] .ring small { color: var(--muted); }
+:root[data-look="rose"] .bento-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; padding: 10px; }
+:root[data-look="rose"] .bento-action { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border-radius: 18px; background: var(--surface-2); color: var(--text); text-decoration: none; text-align: center; font-size: 13px; }
+:root[data-look="rose"] .bento-action:first-child { background: var(--solid); color: var(--solid-ink); }
+:root[data-look="rose"] .bento-action:hover { filter: brightness(1.15); }
+:root[data-look="rose"] .bento-action .icon { width: 22px; height: 22px; }
+:root[data-look="rose"] .bento-actions:not(:has(a)) { display: none; }
+@media (max-width: 899px) {
+  :root:root[data-look="rose"] .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :root[data-look="rose"] .bento-actions { grid-column: span 2; }
+}
+
+/* The arrival chip must stay readable on a pale fill. */
+:root:root[data-look="rose"] .content .prr-board td:is(.prr-green, .prr-yellow, .prr-red) .prr-in { background: #fff; color: #2b221f; border-color: #2b221f; }
+:root:root[data-look="rose"] .content .prr-board td:is(.prr-green, .prr-yellow, .prr-red) .prr-in[class*="late"] { color: #9b1c2e; border-color: #9b1c2e; }
+
+/* Pastel fills carry dark words: these are the places that otherwise put white on the blue. */
+:root:root:root[data-look="rose"] :is(.btn-primary, .open-btn:hover, .open-btn:active, .week-arrow:hover, .wo-num, .prr-plan-grid tr.is-active a.prr-plan-pick, .content button[type="submit"]:not(.btn-ghost, .btn-export, .open-btn), .bento-action:first-child, .brand-mark) { color: var(--solid-ink); }
+:root:root[data-look="rose"] .content .check input[type="checkbox"]:checked::after { background: var(--solid-ink); }

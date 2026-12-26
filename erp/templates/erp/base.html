@@ -1,6 +1,7 @@
 {% load static erp_icons %}<!doctype html>
 <html lang="{{ lang }}" dir="{{ dir }}" data-theme="{{ theme|default:'' }}"{% if look %} data-look="{{ look }}"{% endif %}>
 <head>
+  <link rel="icon" type="image/svg+xml" href="{% static 'erp/icon.svg' %}?v=5">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{% endblock %} · {{ ui.app_name }}</title>
@@ -10,6 +11,9 @@
   <link rel="stylesheet" href="{% static 'erp/looks/fonts-'|add:look|add:'.css' %}?v=6">
   <link rel="stylesheet" href="{% static 'erp/looks/'|add:look|add:'.css' %}?v=7">
   {% endif %}
+  <link rel="stylesheet" href="{% static 'erp/glass.css' %}?v=13">
+  <link rel="stylesheet" href="{% static 'erp/fx.css' %}?v=3">
+  <script src="{% static 'erp/fx.js' %}?v=2"></script>
   <script src="{% static 'erp/tables.js' %}?v=3" defer></script>
   <script src="{% static 'erp/cell-popover.js' %}" defer></script>
 </head>
@@ -22,7 +26,7 @@
 {% else %}
 <aside class="sidebar" aria-label="{% if lang == 'he' %}ניווט{% else %}Navigation{% endif %}">
   <div class="brand-row">
-    <div class="brand-mark">{{ "box"|icon }}</div>
+    <div class="brand-mark"><img src="{% static 'erp/logo.svg' %}?v=2" alt=""></div>
     <div class="brand-text">
       <strong>{% if lang == 'he' %}מערכת ניהול ייצור{% else %}Production ERP{% endif %}</strong>
       <small>{% if lang == 'he' %}ניהול תכנון וייצור{% else %}Planning & production{% endif %}</small>

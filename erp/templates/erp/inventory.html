@@ -118,9 +118,9 @@
     <form method="post" action="{{ here }}" class="stack">
       {% csrf_token %}
       <input type="hidden" name="action" value="confirm">
-      <label class="check"><input type="checkbox" name="confirmed" required> {% if is_he %}בדקתי את התצוגה המקדימה ואני מאשר/ת לשמור את השינויים.{% else %}I reviewed the preview and confirm these changes.{% endif %}</label>
+      <input type="hidden" name="confirmed" value="1"><p class="muted small">{% if is_he %}לאישור, להחזיק את הכפתור לחוץ.{% else %}Hold the button to approve.{% endif %}</p>
       <div class="actions">
-        <button type="submit" class="btn-primary">{% if is_he %}אשר ושמור{% else %}Confirm and save{% endif %}</button>
+        <button data-hold type="submit" class="btn-primary">{% if is_he %}אשר ושמור{% else %}Confirm and save{% endif %}</button>
       </div>
     </form>
     <form method="post" action="{{ here }}">
@@ -179,8 +179,8 @@
     <form method="post" action="{{ here }}" class="stack">
       {% csrf_token %}
       <input type="hidden" name="action" value="confirm">
-      <label class="check"><input type="checkbox" name="confirmed" required> {% if is_he %}בדקתי את ההפרשים ואני מאשר/ת את העדכון.{% else %}I reviewed the differences and confirm the update.{% endif %}</label>
-      <div class="actions"><button type="submit" class="btn-primary">{% if is_he %}עדכן מלאי לפי הספירה{% else %}Apply count{% endif %}</button></div>
+      <input type="hidden" name="confirmed" value="1"><p class="muted small">{% if is_he %}לאישור, להחזיק את הכפתור לחוץ.{% else %}Hold the button to approve.{% endif %}</p>
+      <div class="actions"><button data-hold type="submit" class="btn-primary">{% if is_he %}עדכן מלאי לפי הספירה{% else %}Apply count{% endif %}</button></div>
     </form>
     <form method="post" action="{{ here }}"><input type="hidden" name="action" value="cancel">{% csrf_token %}<button type="submit" class="btn-ghost">{% if is_he %}בטל{% else %}Cancel{% endif %}</button></form>
   {% elif count_rows %}
@@ -219,8 +219,8 @@
     <form method="post" action="{{ here }}" class="stack">
       {% csrf_token %}
       <input type="hidden" name="action" value="confirm">
-      <label class="check"><input type="checkbox" name="confirmed" required> {% if is_he %}בדקתי את התצוגה המקדימה ואני מאשר/ת את הייבוא.{% else %}I reviewed the preview and confirm the import.{% endif %}</label>
-      <div class="actions"><button type="submit" class="btn-primary">{% if is_he %}ייבא לנתוני המערכת{% else %}Import into the system{% endif %}</button></div>
+      <input type="hidden" name="confirmed" value="1"><p class="muted small">{% if is_he %}לאישור, להחזיק את הכפתור לחוץ.{% else %}Hold the button to approve.{% endif %}</p>
+      <div class="actions"><button data-hold type="submit" class="btn-primary">{% if is_he %}ייבא לנתוני המערכת{% else %}Import into the system{% endif %}</button></div>
     </form>
     {% endif %}
     <form method="post" action="{{ here }}"> {% csrf_token %}<input type="hidden" name="action" value="cancel"><button type="submit" class="btn-ghost">{% if is_he %}בטל{% else %}Cancel{% endif %}</button></form>

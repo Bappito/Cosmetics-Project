@@ -1,0 +1,80 @@
+/* The motion for fx.js, and the effects that need no script. */
+@view-transition { navigation: auto; }
+::view-transition-group(*) { animation-duration: 220ms; animation-timing-function: cubic-bezier(.23, 1, .32, 1); }
+
+/* The menu highlight is its own layer, so fx.js can slide it while the words stay still. */
+:root:root[data-look="rose"] .topnav-group { position: relative; z-index: 1; }
+:root:root[data-look="rose"] .topnav-group.active { z-index: 0; isolation: isolate; background: transparent; }
+:root[data-look="rose"] .topnav-group.active::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--solid); }
+@media (min-width: 900px) {
+  :root:root[data-look="rose"] .topnav-screens a { position: relative; z-index: 1; }
+  :root:root[data-look="rose"] .topnav-screens a.active { z-index: 0; isolation: isolate; background: transparent; }
+  :root[data-look="rose"] .topnav-screens a.active::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--hover); }
+}
+
+/* 1. Toggle squash: an option checkbox is a switch whose knob stretches while pressed. */
+.content .check input[type="checkbox"] {
+  appearance: none; flex: none; width: 40px; height: 24px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 999px !important;
+  background: var(--border-strong); position: relative; cursor: pointer; transition: background-color 180ms ease;
+}
+.content .check input[type="checkbox"]::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 999px; background: #fff;
+  transition: left 200ms cubic-bezier(.23, 1, .32, 1), width 140ms ease;
+}
+.content .check input[type="checkbox"]:checked { background: var(--solid); }
+.content .check input[type="checkbox"]:checked::after { left: 19px; }
+.content .check input[type="checkbox"]:active::after { width: 24px; }
+.content .check input[type="checkbox"]:checked:active::after { left: 13px; }
+.content input[type="checkbox"], .content .seg { transition: transform 140ms ease; }
+.content td input[type="checkbox"]:active, .content .seg:active { transform: scale(1.12, .86); }
+
+/* 2. Hold to confirm: the button fills while it is held. */
+[data-hold] { position: relative; overflow: hidden; user-select: none; touch-action: none; }
+[data-hold]::after {
+  content: ""; position: absolute; inset: 0; background: currentColor; opacity: .3; pointer-events: none;
+  transform: scaleX(0); transform-origin: right; transition: transform 180ms ease-out;
+}
+[dir="ltr"] [data-hold]::after { transform-origin: left; }
+[data-hold].is-holding::after { transform: scaleX(1); transition: transform 1000ms linear; }
+
+/* 3. Magnetic button. */
+.fx-magnet { transition: translate 160ms cubic-bezier(.23, 1, .32, 1), transform 120ms ease, background-color 120ms ease; }
+
+/* 6. Button to progress. */
+button.is-busy { position: relative; overflow: hidden; pointer-events: none; }
+button.is-busy::after {
+  content: ""; position: absolute; inset-block-end: 0; inset-inline: 0; height: 4px; background: currentColor;
+  transform-origin: right; animation: fx-progress 6s cubic-bezier(.1, .8, .2, 1) forwards;
+}
+[dir="ltr"] button.is-busy::after { transform-origin: left; }
+@keyframes fx-progress { from { transform: scaleX(0); } to { transform: scaleX(.95); } }
+
+/* 5. Skeleton handoff: grey bars stand in while a slow page is on its way. */
+.fx-loading .content { position: relative; min-height: 70vh; }
+.fx-loading .content > * { visibility: hidden; }
+.fx-loading .content::after {
+  content: ""; position: absolute; inset: 24px 32px; pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / .14) 50%, transparent 70%) 0 0 / 300% 100%, var(--surface-2);
+  -webkit-mask: linear-gradient(#000 0 0) top right / 280px 36px no-repeat, linear-gradient(#000 0 0) 0 64px / 100% 88px no-repeat,
+    repeating-linear-gradient(#000 0 40px, transparent 40px 56px) 0 176px / 100% calc(100% - 176px) no-repeat;
+  mask: linear-gradient(#000 0 0) top right / 280px 36px no-repeat, linear-gradient(#000 0 0) 0 64px / 100% 88px no-repeat,
+    repeating-linear-gradient(#000 0 40px, transparent 40px 56px) 0 176px / 100% calc(100% - 176px) no-repeat;
+  animation: fx-shimmer 1.2s linear infinite;
+}
+@keyframes fx-shimmer { from { background-position: 100% 0, 0 0; } to { background-position: -50% 0, 0 0; } }
+
+/* 7. Origin-aware menus: they grow out of what opened them. The week pop-ups already do (cell-popover.js). */
+.prr-export[open] .prr-export-menu { transform-origin: top left; animation: fx-pop 160ms cubic-bezier(.23, 1, .32, 1); }
+[dir="ltr"] .prr-export[open] .prr-export-menu { transform-origin: top right; }
+.wo-opts:not([hidden]) { transform-origin: top center; animation: fx-pop 160ms cubic-bezier(.23, 1, .32, 1); }
+@keyframes fx-pop { from { opacity: 0; transform: scale(.94); } }
+
+/* 8. Search expand. */
+.content input[type="search"] { min-width: min(220px, 100%); transition: min-width 240ms cubic-bezier(.23, 1, .32, 1), flex-grow 240ms cubic-bezier(.23, 1, .32, 1); }
+.content input[type="search"]:focus { min-width: min(380px, 100%); flex-grow: 3; }
+
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+  .content input, .content .seg, .fx-magnet, .content .check input::after { transition: none; }
+  .fx-loading .content::after, .prr-export-menu, .wo-opts { animation: none !important; }
+}

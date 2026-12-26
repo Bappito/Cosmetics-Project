@@ -49,9 +49,9 @@
         {% csrf_token %}<input type="hidden" name="action" value="toggle_share"><input type="hidden" name="scenario_id" value="{{ selected.pk }}">
         <button type="submit" class="btn-ghost">{% if selected.shared %}{% if is_he %}הפוך לפרטי{% else %}Make private{% endif %}{% else %}{% if is_he %}שתף לצפייה{% else %}Share for viewing{% endif %}{% endif %}</button>
       </form>
-      <form method="post" action="{% url 'scenarios' %}" onsubmit="return confirm('{% if is_he %}למחוק את התרחיש?{% else %}Delete this scenario?{% endif %}')">
+      <form method="post" action="{% url 'scenarios' %}">
         {% csrf_token %}<input type="hidden" name="action" value="delete"><input type="hidden" name="scenario_id" value="{{ selected.pk }}">
-        <button type="submit" class="btn-ghost danger">{% if is_he %}מחק{% else %}Delete{% endif %}</button>
+        <button type="submit" class="btn-ghost danger" data-hold title="{% if is_he %}להחזיק לחוץ כדי למחוק את התרחיש{% else %}Hold to delete the scenario{% endif %}">{% if is_he %}מחק{% else %}Delete{% endif %}</button>
       </form>
     </div>
     {% endif %}

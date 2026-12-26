@@ -78,8 +78,10 @@ figures.
 
 ## The rose look (standard)
 
-The sections above describe the base stylesheet. The standard look is `rose`, an override layer in
-`erp/static/erp/looks/rose.css` with its menu in `templates/erp/_topnav.html`:
+`erp/static/erp/glass.css` is laid over rose on every screen and wins over everything above and below:
+full-screen frosted glass over a warm blurred room, one dark theme only, pastel colours with dark words on them (periwinkle `#c2ccff`, mint, butter, rose), rounded panes,
+the areas in the top bar and the screens of an area in a bottom pill (900px and wider). Menus, pop-ups
+and sticky table cells are solid, so text stays readable. `carbon.css` is the previous look, not loaded.
 
 | Role | Light | Dark |
 | --- | --- | --- |

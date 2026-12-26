@@ -1,0 +1,61 @@
+/* Every screen in the Carbon style of DESIGN.md: flat, square, one blue. Laid over the rose look. */
+:root:root[data-look="rose"] {
+  --bg: #f4f4f4; --surface: #ffffff; --surface-2: #f4f4f4; --field: #f4f4f4; --text: #161616; --muted: #525252;
+  --border: #e0e0e0; --border-strong: #8d8d8d; --primary: #0f62fe; --primary-soft: #edf5ff; --primary-text: #0043ce; --solid: #0f62fe;
+  --solid-hover: #0353e9; --solid-active: #002d9c; --hover: #e8e8e8; --row-hover: #f4f4f4; --selected: #e0e0e0; --tab-idle: #e8e8e8;
+  --ok-fill: #a7f0ba; --ok-ink: #022d0d; --ok-line: #a7f0ba; --warn-fill: #f1c21b; --warn-ink: #161616; --warn-line: #f1c21b;
+  --bad-fill: #da1e28; --bad-line: #da1e28; --none-fill: #f4f4f4; --radius: 0; --radius-sm: 0; --radius-xs: 0;
+  --font: "IBM Plex Sans Hebrew", "IBM Plex Sans", "Segoe UI", sans-serif;
+}
+:root:root[data-look="rose"][data-theme="dark"] {
+  --bg: #121212; --surface: #1c1c1c; --surface-2: #262626; --field: #262626; --text: #f4f4f4; --muted: #c6c6c6;
+  --border: #393939; --border-strong: #6f6f6f; --primary: #78a9ff; --primary-soft: #1d2a45; --primary-text: #a6c8ff;
+  --ok-fill: #198038; --ok-ink: #ffffff; --ok-line: #198038; --none-fill: #262626; --hover: #333333; --row-hover: #262626; --selected: #393939; --tab-idle: #262626;
+}
+@media (prefers-color-scheme: dark) {
+  :root:root[data-look="rose"]:not([data-theme="light"]) {
+    --bg: #121212; --surface: #1c1c1c; --surface-2: #262626; --field: #262626; --text: #f4f4f4; --muted: #c6c6c6;
+    --border: #393939; --border-strong: #6f6f6f; --primary: #78a9ff; --primary-soft: #1d2a45; --primary-text: #a6c8ff;
+    --ok-fill: #198038; --ok-ink: #ffffff; --ok-line: #198038; --none-fill: #262626; --hover: #333333; --row-hover: #262626; --selected: #393939; --tab-idle: #262626;
+  }
+}
+:root[data-look="rose"] :is(.content, .topnav) * { border-radius: 0 !important; }
+
+/* The top menu is dark in both themes. */
+:root:root[data-look] .topnav {
+  --surface: #161616; --text: #f4f4f4; --muted: #c6c6c6; --border: #393939; --border-strong: #6f6f6f;
+  --hover: #333333; --field: #262626; --surface-2: #262626; --primary: #78a9ff; --primary-soft: #262626; --primary-text: #78a9ff;
+  /* Matte glass: what scrolls underneath shows through, blurred. */
+  background: rgb(22 22 22 / .8); color: #f4f4f4;
+  -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%);
+}
+/* It stays on screen so there is something behind the glass. Not on phones, where the menu would cover too much. */
+@media (min-width: 720px) { :root:root[data-look] .topnav { position: sticky; top: 0; z-index: 40; } }
+@media (prefers-reduced-transparency: reduce) { :root:root[data-look] .topnav { background: #161616; -webkit-backdrop-filter: none; backdrop-filter: none; } }
+:root[data-look] .topnav-group.active { background: #0f62fe; color: #ffffff; }
+
+.content .page-header h1 { font-weight: 300; font-size: 32px; }
+.content .table-card { border: 1px solid var(--border); }
+
+/* The table fits the page width, with one filled tile per week. */
+.content table.matrix-table.prr-table.prr-board { min-width: 0; width: 100%; table-layout: auto; }
+.content table.prr-board col { width: auto; }
+.content table.matrix-table.prr-table.prr-board thead th { background: var(--border); font-weight: 600; padding-inline: 4px; }
+.content table.matrix-table.prr-table.prr-board td { padding: 4px 6px; height: 56px; border-bottom: 1px solid var(--border-strong); }
+.content table.matrix-table.prr-table.prr-board td.prr-week { padding: 0 1px 0 0; }
+.content table.matrix-table.prr-table.prr-board td.prr-week summary { border: 0; min-height: 54px; min-width: 0; padding: 2px; }
+.content table.matrix-table.prr-table.prr-board td.prr-none summary { background: var(--none-fill); border: 1px dashed var(--border-strong); }
+.content table.prr-board .prr-value { font-size: 12.5px; }
+.content table.prr-board .prr-week .prr-value { direction: ltr; unicode-bidi: isolate; display: inline-block; }
+.content table.prr-board .prr-in { font-size: 11px; padding-inline: 3px; }
+.content table.prr-board .prr-in .icon { display: none; }
+.content table.prr-board td.prr-stock { white-space: nowrap; }
+.content table.prr-board td.prr-note { min-width: 112px; }
+.content table.prr-board .prr-meta { color: var(--muted); font-size: 12px; line-height: 16px; margin-top: 2px; }
+@media (min-width: 720px) {
+  .content table.matrix-table.prr-table.prr-board td.prr-item { min-width: 168px; max-width: 208px; }
+  .content table.matrix-table.prr-table.prr-board td.prr-week { min-width: 58px; }
+}
+@media (max-width: 719px) {
+  .content table.prr-board .prr-meta { display: none; }
+}

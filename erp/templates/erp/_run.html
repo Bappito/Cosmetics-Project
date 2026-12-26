@@ -129,9 +129,9 @@
     {% csrf_token %}<input type="hidden" name="token" value="{{ runs.token }}">
     <label>{% if is_he %}הערה לפעולה (לא חובה){% else %}Note on this run (optional){% endif %}
       <input name="note" maxlength="500"></label>
-    <label class="check"><input type="checkbox" name="confirmed" value="1" required> {% if is_he %}בדקתי את האצוות והכמויות ואני מאשר/ת לעדכן את המלאי.{% else %}I checked the lots and amounts and confirm the stock update.{% endif %}</label>
+    <input type="hidden" name="confirmed" value="1"><p class="muted small">{% if is_he %}לאישור, להחזיק את הכפתור לחוץ.{% else %}Hold the button to approve.{% endif %}</p>
     <div class="actions">
-      <button type="submit" name="action" value="run_confirm" class="btn-primary">{% if kind == "production" %}{% if is_he %}ייצר בלק עכשיו{% else %}Produce bulk{% endif %}{% else %}{% if is_he %}בצע אריזה{% else %}Pack product{% endif %}{% endif %}</button>
+      <button data-hold type="submit" name="action" value="run_confirm" class="btn-primary">{% if kind == "production" %}{% if is_he %}ייצר בלק עכשיו{% else %}Produce bulk{% endif %}{% else %}{% if is_he %}בצע אריזה{% else %}Pack product{% endif %}{% endif %}</button>
       <button type="submit" name="action" value="run_edit" class="btn-ghost" formnovalidate>{% if is_he %}חזרה לבחירת אצוות{% else %}Back to the lots{% endif %}</button>
       <button type="submit" name="action" value="run_cancel" class="btn-ghost" formnovalidate>{% if is_he %}בטל{% else %}Cancel{% endif %}</button>
     </div>

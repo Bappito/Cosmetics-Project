@@ -1099,7 +1099,7 @@ class PrrQuietWeekTests(ScreenTestBase):
         cell = self.weeks("1002")[0]
         self.assertEqual(cell["status"], "none")
         page = self.client.get("/prr/")
-        self.assertContains(page, f'<span class="prr-value">{cell["value"]}</span>')
+        self.assertContains(page, f'<span class="prr-value">{cell["short"]}</span>')
         self.assertContains(page, "No production uses this item this week")
 
     def test_material_used_by_an_earlier_product_is_not_idle(self):

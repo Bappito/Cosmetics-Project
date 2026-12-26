@@ -70,8 +70,8 @@
     </div>
     <form method="post" action="{% url 'batches' %}?tab=receipt" class="stack">
       {% csrf_token %}<input type="hidden" name="action" value="confirm">
-      <label class="check"><input type="checkbox" name="confirmed" required> {% if is_he %}בדקתי את פרטי האצווה ואני מאשר/ת לעדכן את המלאי.{% else %}I reviewed the batch details and confirm the stock update.{% endif %}</label>
-      <div class="actions"><button type="submit" class="btn-primary">{% if is_he %}אשר כניסה{% else %}Confirm receipt{% endif %}</button></div>
+      <input type="hidden" name="confirmed" value="1"><p class="muted small">{% if is_he %}לאישור, להחזיק את הכפתור לחוץ.{% else %}Hold the button to approve.{% endif %}</p>
+      <div class="actions"><button data-hold type="submit" class="btn-primary">{% if is_he %}אשר כניסה{% else %}Confirm receipt{% endif %}</button></div>
     </form>
     <form method="post" action="{% url 'batches' %}?tab=receipt">{% csrf_token %}<input type="hidden" name="action" value="cancel"><button type="submit" class="btn-ghost">{% if is_he %}בטל{% else %}Cancel{% endif %}</button></form>
   {% else %}

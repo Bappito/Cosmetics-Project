@@ -1,4 +1,5 @@
 {% extends "erp/base.html" %}
+{% load erp_icons %}
 
 {% block title %}{{ title }}{% endblock %}
 
@@ -9,14 +10,27 @@
   <p class="muted">{{ plan_note }}</p>
 </div>
 
+<div class="bento">
+{% if health.pct is not None %}
+<div class="bento-card bento-ring">
+  <h2>{{ health.label }}</h2>
+  <div class="ring" style="--pct: {{ health.pct }}"><span><strong dir="ltr">{{ health.pct }}%</strong><small dir="ltr">{{ health.ok }} / {{ health.total }}</small></span></div>
+</div>
+{% endif %}
 <nav class="dash-tabs" aria-label="{{ tabs_label }}">
   {% for t in tabs %}
-  <a class="dash-tab tone-{{ t.tone }}{% if t.active %} active{% endif %}" href="?show={{ t.key }}"{% if t.active %} aria-current="true"{% endif %}>
+  <a class="dash-tab key-{{ t.key }} tone-{{ t.tone }}{% if t.active %} active{% endif %}" href="?show={{ t.key }}"{% if t.active %} aria-current="true"{% endif %}>
     <span class="dash-tab-label">{{ t.label }}</span>
     <span class="dash-tab-value">{{ t.value }}</span>
   </a>
   {% endfor %}
 </nav>
+<div class="bento-actions">
+  {% for item in nav %}{% if item.key == "work_order" or item.key == "purchase_orders" or item.key == "prr" %}
+  <a class="bento-action" href="{{ item.url }}">{{ item.icon|icon }}<span>{{ item.label }}</span></a>
+  {% endif %}{% endfor %}
+</div>
+</div>
 
 {% for block in blocks %}
 <section class="block dash-panel">
